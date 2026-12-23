@@ -19,6 +19,7 @@ varying vec3 relPos;
 varying vec3 directCol;
 varying vec3 ambientCol;
 varying vec3 lightDirW;
+varying float endGate;
 
 /* DRAWBUFFERS:0 */
 
@@ -46,8 +47,9 @@ void main() {
     // damage flash / creeper flash
     outCol = mix(outCol, entityColor.rgb, entityColor.a);
 
-    float fog = fogAmount(length(relPos), far, rainStrength, isEyeInWater);
-    outCol = mix(outCol, fogColor, fog);
+    float d = max(length(relPos), 0.0001);
+    float fog = fogAmount(d, far, rainStrength, isEyeInWater);
+    outCol = mix(outCol, worldHaze(fogColor, endGate, relPos.y / d), fog);
 
     gl_FragData[0] = vec4(outCol, alpha);
 }

@@ -17,9 +17,10 @@ uniform vec3 fogColor;
 uniform vec3 skyColor;
 uniform float rainStrength;
 uniform float frameTimeCounter;
+uniform vec3 shadowLightPosition;
 // Custom uniform from shaders.properties: 1.0 while the player stands in an
-// End biome. Stays 0.0 if the loader cannot evaluate it, which only means the
-// End falls back to the plain sky - nothing else changes.
+// End biome. Stays 0.0 if the loader cannot evaluate it, in which case the
+// dragon-flash test in endDetect() still recognises the End.
 uniform float endFlag;
 
 varying vec4 starData;
@@ -44,33 +45,31 @@ void main() {
         float h = clamp(up, 0.0, 1.0);
         float sunUp = dot(eyeSun, eyeUp);
 
+        // The sky is drawn for the whole screen in the End, including the rays
+        // that point down at the void plane, so the elevation stays signed and
+        // auroraCurtains() mirrors it (see the note in lib/aurora.glsl).
         float endGate = 0.0;
         #ifdef END_SKY
-        endGate = endFlag;
+        endGate = endDetect(endFlag, shadowLightPosition);
         #endif
 
         float auroraAmt = endGate * AURORA_STRENGTH;
         #ifdef NIGHT_AURORA
         // Clear, dark nights only - no aurora over a sunset or under the rain.
         float night = 1.0 - smoothstep(-0.22, 0.02, sunUp);
-        // A pitch black sky that cannot be raining is the End's signature too, so
-        // even if the custom uniform is unavailable the curtains still appear
-        // (worst case that is the overworld at night, which shows them anyway).
-        float luma = max(dot(fogColor, vec3(0.333)), dot(skyColor, vec3(0.333)));
-        float dark = 1.0 - smoothstep(0.0, 0.02, luma);
-        auroraAmt = max(auroraAmt, max(night, dark) * (1.0 - rainStrength) * 0.55 * AURORA_STRENGTH);
+        auroraAmt = max(auroraAmt, night * (1.0 - rainStrength) * 0.55 * AURORA_STRENGTH);
         #endif
 
         // One matrix multiply per pixel, and only when something actually needs
         // a world-locked direction.
         bool endDim = endGate > 0.5;
-        bool showAurora = auroraAmt > 0.001 && h > 0.0;
+        bool showAurora = auroraAmt > 0.001;
         vec3 wd = vec3(0.0);
         if (endDim || showAurora) wd = mat3(gbufferModelViewInverse) * dir;
 
         if (endDim) {
             // ---- the End ----
-            col = endVoidSky(h, wd.xz, frameTimeCounter);
+            col = endVoidSky(up, wd.xz, frameTimeCounter);
         } else {
             // ---- overworld / everything else ----
             col = mix(fogColor, skyColor, sqrt(h));
@@ -82,12 +81,18 @@ void main() {
             float warm = (1.0 - smoothstep(0.0, 0.40, sunUp)) * smoothstep(-0.20, -0.02, sunUp);
             float horizonBand = (1.0 - h) * (1.0 - h);
             float calm = 1.0 - rainStrength * 0.85;
+            float dayGlow = 0.30 + 0.70 * smoothstep(-0.10, 0.40, sunUp);
             col += vec3(1.0, 0.45, 0.15) * (sd * sd * sd) * (sd * sd * sd) * horizonBand * warm * 0.85 * calm;
+            // Wide atmospheric glow around the sun. This is the part that sells
+            // the Bliss-ish look: the sun is not a bright dot, it is a haze that
+            // reaches most of the sky. Cheap - it reuses sd, no extra taps.
+            float glow = sd * sd * (0.35 + 0.65 * warm);
+            col += mix(vec3(1.0, 0.85, 0.55), vec3(1.0, 0.50, 0.20), warm) * glow * 0.55 * calm * dayGlow;
             col += vec3(1.0, 0.90, 0.70) * pow32(sd) * smoothstep(0.0, 0.3, sunUp) * 0.30 * calm;
         }
 
         if (showAurora) {
-            col += auroraCurtains(wd.xz, h, frameTimeCounter, auroraAmt);
+            col += auroraCurtains(wd.xz, up, frameTimeCounter, auroraAmt);
         }
     }
 

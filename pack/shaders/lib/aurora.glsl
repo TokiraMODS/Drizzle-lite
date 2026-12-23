@@ -8,10 +8,17 @@
 //          is sin(elevation), so walking around the circle means walking around
 //          the azimuth: the pattern wraps the whole sky with no seam, and the
 //          curtains pinch together overhead the way a real corona does.
-//   elev : elevation above the horizon, 0 .. 1
+//   elev : elevation above the horizon, -1 .. 1 (signed on purpose, see below)
 //   t    : frameTimeCounter in seconds
-vec3 auroraCurtains(vec2 ring, float elev, float t, float strength) {
-    if (elev <= 0.0) return vec3(0.0);
+//
+// The elevation is folded with abs() rather than rejected when negative. In the
+// End the sky the game actually hands us is mostly the void *plane*, whose rays
+// point downwards, so an early-out on elev <= 0 used to throw the entire aurora
+// away. The End has no ground, so mirroring the curtains below the horizon is
+// both correct there and free everywhere else, where terrain covers it.
+vec3 auroraCurtains(vec2 ring, float elevIn, float t, float strength) {
+    if (strength <= 0.0) return vec3(0.0);
+    float elev = abs(elevIn);
 
     // Curtains are vertical planes, so their layout has to depend on the azimuth
     // only - using ring directly would stretch the cells with elevation and turn
@@ -54,14 +61,19 @@ vec3 auroraCurtains(vec2 ring, float elev, float t, float strength) {
 }
 
 // The End's sky: near-black indigo, a faint nebula and a teal rim where the void
-// meets the horizon. One noise tap.
+// meets the horizon. One noise tap, and it works on the signed elevation so the
+// void below the horizon is not a flat dead black either.
 vec3 endVoidSky(float elev, vec2 ring, float t) {
-    float e = clamp(elev, 0.0, 1.0);
+    float e = clamp(abs(elev), 0.0, 1.0);
+    float below = clamp(-elev, 0.0, 1.0);
     vec3 c = mix(vec3(0.012, 0.016, 0.030), vec3(0.030, 0.034, 0.078), sqrt(e));
 
     float n = clamp(vnoise(ring * 2.6 + vec2(3.0, -1.5) + vec2(t * 0.003, 0.0)), 0.0, 1.0);
     c += vec3(0.080, 0.045, 0.120) * n * n * n * (0.35 + 0.65 * e);
 
-    c += vec3(0.05, 0.12, 0.13) * exp(-e * 14.0) * 0.60;
+    // Teal rim on both sides of the horizon line; the void swallows the light
+    // the deeper down the ray goes.
+    c += vec3(0.05, 0.12, 0.13) * exp(-abs(elev - 0.02) * 9.0) * (1.0 - below * 0.7);
+    c *= 1.0 - below * 0.45;
     return c;
 }

@@ -24,3 +24,6 @@ option.AURORA_STRENGTH=Aurora Strength
 option.AURORA_STRENGTH.comment=Brightness of the aurora curtains.
 option.SATURATION=Saturation
 option.EXPOSURE=Exposure
+option.GODRAYS=God Rays
+option.GODRAYS.comment=Crepuscular rays fanning from the sun, built from the finished image. No shadow map, and the cost is skipped entirely at night, in rain or when the sun is off screen.
+option.GODRAY_STRENGTH=God Ray Strength

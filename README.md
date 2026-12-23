@@ -36,9 +36,21 @@ Point it at a binary with `--glslang` / `GLSLANG=...`.
 
 - **No `shaders/worldN` folders on purpose.** A dimension folder replaces the whole
   program set (nothing is merged from the base folder), so it would mean shipping
-  every program three times. The End is detected with a custom uniform instead:
-  `uniform.float.endFlag = if(in(biome_category, CAT_THE_END), 1.0, 0.0)` in
-  `shaders/shaders.properties`, read as `uniform float endFlag` in the shaders.
+  every program three times. The End is detected in `endDetect()`
+  (`pack/shaders/lib/common.glsl`) from two independent signals, OR-ed:
+  1. `uniform.float.endFlag = if(in(biome_category, CAT_THE_END), 1.0, 0.0)` in
+     `shaders/shaders.properties` (Iris expands `CAT_THE_END` from the environment
+     defines before parsing the expression); and
+  2. `shadowLightPosition` being the zero vector - both loaders document it as
+     carrying the ender dragon flash in the End, and outside the End it is the sun
+     or the moon, i.e. always unit length. `endFlash=true` is what makes Iris take
+     that path.
+
+  Signal 2 exists because a loader that cannot evaluate the custom uniform used to
+  leave the End completely untouched.
+- **The final pass is the only screen-space effect and it must stay uniform-
+  branchable.** `final.fsh` projects the sun, and if it is night, raining or off
+  screen the godray block never executes, so the pass degrades to one fetch.
 - Every new option needs three places: `pack/shaders/lib/settings.glsl`,
   `shaders.properties` (`screen.*` and, for value options, `sliders=`) and
   `lang/en_us.lang`. `check_glsl.py` fails the build if one is missing.
@@ -50,5 +62,6 @@ Point it at a binary with `--glslang` / `GLSLANG=...`.
 
 - `v1.0` - initial pack: forward lighting, rain, wet ground, puddles, ripples,
   lens raindrops.
-- `v1.1` - animated auroras and a real sky/light for the End, lens raindrops
-  removed, many more puddles, and a pile of small speed-ups.
+- `v1.1` - animated auroras and a real sky/light for the End, god rays and
+  Bliss-style split-tone grading, lens raindrops removed, many more puddles, and
+  a pile of small speed-ups.

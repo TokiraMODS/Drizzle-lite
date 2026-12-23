@@ -13,7 +13,7 @@ uniform float far;
 uniform float rainStrength;
 uniform float frameTimeCounter;
 uniform int isEyeInWater;
-uniform float endFlag;
+
 
 varying vec2 texcoord;
 varying vec2 lmcoord;
@@ -24,6 +24,7 @@ varying vec3 directCol;
 varying vec3 ambientCol;
 varying vec3 lightDirW;
 varying float isWater;
+varying float endGate;
 
 /* DRAWBUFFERS:0 */
 
@@ -72,7 +73,7 @@ void main() {
 
         vec3 R = reflect(V, Nw);
         vec3 refl;
-        if (endFlag > 0.5) {
+        if (endGate > 0.5) {
             // End: reflect the void and the aurora band instead of the sky
             // colours (which are meaningless there, and cost 6 pow() to linearise).
             refl = skyReflectEnd(R.y) * 2.2;
@@ -105,7 +106,7 @@ void main() {
 
     vec3 outCol = finish(col);
     float fog = fogAmount(dist, far, rainStrength, isEyeInWater);
-    outCol = mix(outCol, fogColor, fog);
+    outCol = mix(outCol, worldHaze(fogColor, endGate, relPos.y / max(dist, 0.0001)), fog);
 
     gl_FragData[0] = vec4(outCol, alpha);
 }

@@ -50,7 +50,11 @@ def smoothstep(e0, e1, x):
 
 
 def aurora_curtains(ring, elev, t, strength):
+    # mirrors pack/shaders/lib/aurora.glsl: the elevation is folded with abs(),
+    # because in the End most of the sky geometry the game draws is the void
+    # plane, whose rays point downwards.
     t = F(t)
+    elev = np.abs(elev)
     rl = np.maximum(np.linalg.norm(ring, axis=-1), F(0.35))
     a = ring / rl[..., None] * F(6.0)
     drift = t * F(0.05)
@@ -76,19 +80,20 @@ def aurora_curtains(ring, elev, t, strength):
     col = (1.0 - m2[..., None]) * col + m2[..., None] * np.array([0.65, 0.25, 0.95], dtype=F)
 
     foot = np.exp(-np.abs(elev - edge) * 9.0) * F(0.16)
-    out = (col * (amt + haze)[..., None] + np.array([0.25, 0.90, 0.50], dtype=F) * (foot * (F(0.40) + F(0.60) * rays))[..., None]) * strength
-    return np.where((elev > 0.0)[..., None], out, 0.0).astype(F)
+    out = (col * (amt + haze)[..., None] + np.array([0.25, 0.90, 0.50], dtype=F) * (foot * (F(0.20) + F(0.80) * rays))[..., None]) * strength
+    return out.astype(F)
 
 
 def end_void_sky(elev, ring, t):
-    e = np.clip(elev, 0.0, 1.0)
+    below = np.clip(-elev, 0.0, 1.0)
+    e = np.clip(np.abs(elev), 0.0, 1.0)
     c = (1.0 - np.sqrt(e))[..., None] * np.array([0.012, 0.016, 0.030], dtype=F) \
         + np.sqrt(e)[..., None] * np.array([0.030, 0.034, 0.078], dtype=F)
     n = np.clip(vnoise(ring * F(2.6) + np.array([3.0, -1.5], dtype=F)
                        + np.array([F(t) * F(0.003), 0.0], dtype=F)), 0.0, 1.0)
     c = c + (n * n * n * (F(0.35) + F(0.65) * e))[..., None] * np.array([0.080, 0.045, 0.120], dtype=F)
-    c = c + (np.exp(-e * 14.0) * 0.60)[..., None] * np.array([0.05, 0.12, 0.13], dtype=F)
-    return c
+    c = c + (np.exp(-np.abs(elev - 0.02) * 9.0) * (1.0 - below * 0.7))[..., None] * np.array([0.05, 0.12, 0.13], dtype=F)
+    return c * (1.0 - below * 0.45)[..., None]
 
 
 def grade(col, saturation=F(1.12), vignette=F(0.45)):
@@ -130,13 +135,15 @@ def sky_views(out_dir, times=(12.0, 46.0, 91.0)):
             wd = dir_e @ rot.T
             elev = wd[..., 1]
             ring = wd[..., [0, 2]]
-            col = end_void_sky(elev, ring, t) + aurora_curtains(ring, np.clip(elev, 0, 1), t, F(1.0))
+            col = end_void_sky(elev, ring, t) + aurora_curtains(ring, elev, t, F(1.0))
             save(os.path.join(out_dir, "sky_end_%s_t%03d.png" % (pitch_name, int(t))), grade(col))
 
-        # Unwrapped dome: x = azimuth 0..2pi, y = elevation 0..1 (up)
+        # Unwrapped dome: x = azimuth 0..2pi, y = elevation +1 (zenith) .. -1 (nadir).
+        # The middle row is the horizon; the bottom half is the void plane the game
+        # draws in the End, so the curtains have to survive being mirrored there.
         dw, dh = 720, 240
         az = (np.arange(dw, dtype=F) / dw) * 2 * np.pi
-        el = (np.arange(dh, dtype=F) / (dh - 1))[::-1]
+        el = (np.arange(dh, dtype=F) / (dh - 1))[::-1] * 2.0 - 1.0
         A, E = np.meshgrid(az, el)
         ring = np.stack([np.sin(E) * np.cos(A), np.sin(E) * np.sin(A)], axis=-1)
         col = end_void_sky(E, ring, t) + aurora_curtains(ring, E, t, F(1.0))

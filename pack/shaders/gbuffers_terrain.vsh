@@ -27,6 +27,7 @@ varying vec3 directCol;
 varying vec3 ambientCol;
 varying vec3 lightDirW;
 varying float matId;
+varying float endGate;
 
 void main() {
     texcoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
@@ -66,7 +67,11 @@ void main() {
     float sunUp = dot(sunPosition / sl, upPosition / ul);
     vec3 dc;
     vec3 ac;
-    sceneLight(endFlag, sunUp, rainStrength, toLinear(skyColor),
+    // Computed once per vertex: the same gate drives the lighting, the
+    // water reflection and the End haze, and it is cheap enough to not
+    // want to be repeated on every pixel.
+    endGate = endDetect(endFlag, shadowLightPosition);
+    sceneLight(endGate, sunUp, rainStrength, toLinear(skyColor),
                mat3(gbufferModelViewInverse), shadowLightPosition,
                lightDirW, dc, ac);
     directCol = dc;

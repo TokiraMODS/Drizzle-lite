@@ -23,6 +23,7 @@ varying vec3 directCol;
 varying vec3 ambientCol;
 varying vec3 lightDirW;
 varying float matId;
+varying float endGate;
 
 /* DRAWBUFFERS:0 */
 
@@ -120,7 +121,7 @@ void main() {
 
     vec3 outCol = finish(col);
     float fog = fogAmount(dist, far, rainStrength, isEyeInWater);
-    outCol = mix(outCol, fogColor, fog);
+    outCol = mix(outCol, worldHaze(fogColor, endGate, relPos.y / max(dist, 0.0001)), fog);
 
     gl_FragData[0] = vec4(outCol, tex.a);
 }

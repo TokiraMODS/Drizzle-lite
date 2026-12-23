@@ -98,6 +98,36 @@ void lightColors(float sunUp, float rain, vec3 skyLin, out vec3 direct, out vec3
     ambient = amb;
 }
 
+// ---------------- End detection ----------------
+// Getting this wrong is the whole reason the End sky used to do nothing, so the
+// gate stacks two independent signals instead of trusting one:
+//
+//  1. `endFlag`, the custom uniform in shaders.properties (biome based).
+//  2. `shadowLightPosition` being the zero vector. Both loaders document that
+//     this uniform carries the *ender dragon flash* direction in the End, and
+//     `endFlash = true` in shaders.properties is what makes Iris actually use
+//     that path. Everywhere else it is the sun or the moon: always unit length.
+//     So a near-zero shadowLightPosition essentially cannot happen outside the
+//     End, which is what makes this safe to use as a hard signal.
+//
+// The two are OR-ed, so the End still works on a loader that cannot evaluate the
+// custom uniform, and the overworld can never accidentally get an End sky.
+float endDetect(float endFlag, vec3 shadowDir) {
+    if (endFlag > 0.5) return 1.0;
+    return 1.0 - smoothstep(0.06, 0.28, length(shadowDir));
+}
+
+// Fog colour. The End sends pure black, which makes the void read as a missing
+// texture rather than a place; it gets a cold teal->violet haze that lifts
+// towards the horizon instead. `elev` is the elevation of the fogged fragment.
+vec3 worldHaze(vec3 baseFog, float endGate, float elev) {
+    if (endGate < 0.5) return baseFog;
+    float down = clamp(-elev, 0.0, 1.0);           // looking into the void
+    float band = exp(-abs(elev - 0.06) * 4.5);     // aurora altitude
+    return vec3(0.020, 0.045, 0.055) * (1.0 - down * 0.55)
+         + vec3(0.055, 0.030, 0.095) * band * 0.9;
+}
+
 // Light for the End. There is no sun and no moon there, and the loaders send
 // shadowLightPosition = 0 (it carries the ender dragon flash instead), so both
 // the colour and the direction are replaced: cold starlight plus the aurora's
@@ -108,8 +138,8 @@ void endLight(out vec3 direct, out vec3 ambient) {
 }
 
 // Picks the dimension's light and returns the (world space) direction it comes
-// from. endGate comes from the custom uniform in shaders.properties and is 0.0
-// anywhere but the End, so the overworld path is unchanged.
+// from. endGate comes from endDetect() and is 0.0 anywhere but the End, so the
+// overworld path is unchanged.
 void sceneLight(float endGate, float sunUp, float rain, vec3 skyLin,
                 mat3 viewToWorld, vec3 shadowDirEye,
                 out vec3 lightDir, out vec3 direct, out vec3 ambient) {
