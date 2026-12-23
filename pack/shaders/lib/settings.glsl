@@ -1,0 +1,13 @@
+// ---------------- Drizzle Lite settings ----------------
+#define WAVING_PLANTS            // Waving plants and leaves
+#define WAVE_STRENGTH 1.0 //[0.0 0.5 1.0 1.5 2.0]
+#define WET_GROUND               // Wet surfaces while raining
+#define PUDDLES                  // Puddles on flat ground
+#define PUDDLE_AMOUNT 1.45 //[0.80 1.00 1.20 1.45 1.70]
+#define RIPPLES                  // Raindrop ripples
+#define RAIN_FOG                 // Extra mist in rain
+#define END_SKY                  // End: starlit void with animated auroras
+#define NIGHT_AURORA             // Auroras in the overworld night sky too
+#define AURORA_STRENGTH 1.00 //[0.40 0.70 1.00 1.40 1.80]
+#define SATURATION 1.12 //[0.80 0.90 1.00 1.12 1.25 1.40]
+#define EXPOSURE 1.00 //[0.70 0.85 1.00 1.15 1.30]
