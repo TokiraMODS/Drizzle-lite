@@ -10,6 +10,6 @@
 #define NIGHT_AURORA             // Auroras in the overworld night sky too
 #define AURORA_STRENGTH 1.00 //[0.40 0.70 1.00 1.40 1.80]
 #define GODRAYS                // Crepuscular rays from the sun
-#define GODRAY_STRENGTH 0.85 //[0.00 0.40 0.85 1.20 1.60]
+#define GODRAY_STRENGTH 0.55 //[0.00 0.25 0.55 0.85 1.20]
 #define SATURATION 1.12 //[0.80 0.90 1.00 1.12 1.25 1.40]
 #define EXPOSURE 1.00 //[0.70 0.85 1.00 1.15 1.30]

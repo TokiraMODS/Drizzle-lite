@@ -12,8 +12,10 @@ pack/                  the shader pack itself; zipped verbatim into a release
   shaders/             programs, lib/, lang/, shaders.properties
 Drizzle-Lite-vX.Y.zip  built packs - these are what goes into .minecraft/shaderpacks/
 build.sh               checks the pack, then builds the zip
-tools/check_glsl.py    offline validation (includes, options, menu, compiles)
-tools/preview_aurora.py renders the End sky so the aurora can be tuned without the game
+tools/check_glsl.py      offline validation (includes, options, menu, compiles)
+tools/preview_aurora.py  renders the End sky, so the aurora can be tuned without the game
+tools/preview_godrays.py runs the final pass over a synthetic frame (clear / misty / rain)
+previews/                committed output of those two tools
 ```
 
 `pack/` is the source of truth. The committed zips are build output; do not edit
@@ -24,7 +26,8 @@ them, edit `pack/` and run `./build.sh <version>`.
 ```sh
 ./build.sh 1.1                      # -> Drizzle-Lite-v1.1.zip
 python3 tools/check_glsl.py         # structural checks (+ compiles if glslang is found)
-python3 tools/preview_aurora.py /tmp/sky   # PNGs of the End sky (needs numpy + pillow)
+python3 tools/preview_aurora.py /tmp/sky      # PNGs of the End sky (needs numpy + pillow)
+python3 tools/preview_godrays.py /tmp/rays    # PNGs + blown-pixel stats for the godrays
 ```
 
 `check_glsl.py` compiles the programs with

@@ -83,11 +83,12 @@ void main() {
             float calm = 1.0 - rainStrength * 0.85;
             float dayGlow = 0.30 + 0.70 * smoothstep(-0.10, 0.40, sunUp);
             col += vec3(1.0, 0.45, 0.15) * (sd * sd * sd) * (sd * sd * sd) * horizonBand * warm * 0.85 * calm;
-            // Wide atmospheric glow around the sun. This is the part that sells
-            // the Bliss-ish look: the sun is not a bright dot, it is a haze that
-            // reaches most of the sky. Cheap - it reuses sd, no extra taps.
-            float glow = sd * sd * (0.35 + 0.65 * warm);
-            col += mix(vec3(1.0, 0.85, 0.55), vec3(1.0, 0.50, 0.20), warm) * glow * 0.55 * calm * dayGlow;
+            // Atmospheric glow around the sun: sd^4, so it hugs the sun instead of
+            // washing out half the sky (sd^2 is still 0.5 at 60 degrees away, which
+            // is what made the whole frame go milky). One multiply more, no taps.
+            float sd2 = sd * sd;
+            float glow = sd2 * sd2 * (0.40 + 0.60 * warm);
+            col += mix(vec3(1.0, 0.85, 0.55), vec3(1.0, 0.50, 0.20), warm) * glow * 0.42 * calm * dayGlow;
             col += vec3(1.0, 0.90, 0.70) * pow32(sd) * smoothstep(0.0, 0.3, sunUp) * 0.30 * calm;
         }
 
