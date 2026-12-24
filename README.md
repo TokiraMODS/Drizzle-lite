@@ -24,7 +24,7 @@ them, edit `pack/` and run `./build.sh <version>`.
 ## Working on it
 
 ```sh
-./build.sh 1.2                      # -> Drizzle-Lite-v1.2.zip
+./build.sh 1.3                      # -> Drizzle-Lite-v1.3.zip
 python3 tools/check_glsl.py         # structural checks (+ compiles if glslang is found)
 python3 tools/preview_aurora.py /tmp/sky      # PNGs of the End sky (needs numpy + pillow)
 python3 tools/preview_godrays.py /tmp/rays    # PNGs + blown-pixel stats for the godrays
@@ -76,6 +76,11 @@ Point it at a binary with `--glslang` / `GLSLANG=...`.
 
 - `v1.0` - initial pack: forward lighting, rain, wet ground, puddles, ripples,
   lens raindrops.
+- `v1.3` - AgX-flavoured grading and the Purkinje night shift, the colour half of
+  Bliss at three `log2` per pixel and no extra pass. Deliberately *not* literal AgX: run
+  against this pack's already-tonemapped, already-encoded buffer, the real curve matches
+  its reference beautifully and renders milky, because it expects scene-linear values.
+  `docs/bliss-on-iris-xe.md` covers tuning Bliss itself.
 - `v1.2` - rainbows on the antisolar point, geometry-lit moon phases, a second
   cloud layer, an eight-tap bloom in the existing final pass, and sunlight through
   leaves. All five are reimplementations of behaviour from Eclipse / SEUS Renewed,

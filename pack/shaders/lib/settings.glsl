@@ -23,5 +23,12 @@
 #define LEAF_GLOW              // Sunlight through leaves and plants
 #define GODRAYS                // Crepuscular rays from the sun
 #define GODRAY_STRENGTH 0.55 //[0.00 0.25 0.55 0.85 1.20]
+// 0 = Drizzle's own curve, 1 = AgX (the grade Bliss defaults to), 2 = AgX Punchy.
+// AgX is the filmic response that rolls highlights into their own hue instead of
+// clipping to white - it is why Bliss skies and lava look the way they do.
+#define TONE_MAP 1 //[0 1 2]
+// Blues advance and reds recede as light fails. On by default in Bliss.
+#define PURKINJE
+#define PURKINJE_STRENGTH 0.75 //[0.00 0.35 0.75 1.00]
 #define SATURATION 1.12 //[0.80 0.90 1.00 1.12 1.25 1.40]
 #define EXPOSURE 1.00 //[0.70 0.85 1.00 1.15 1.30]

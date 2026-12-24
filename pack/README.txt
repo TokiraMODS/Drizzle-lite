@@ -1,5 +1,5 @@
 DRIZZLE LITE - lightweight shader pack for Minecraft Java (Iris / OptiFine)
-Version 1.2
+Version 1.3
 
 INSTALL (Iris, recommended for Intel Iris Xe)
   1. Install Fabric + Iris (https://irisshaders.dev) for your Minecraft version.
@@ -21,6 +21,41 @@ WHAT'S IN IT
   - RAIN: slanted thin streaks, overcast lighting, rain mist, darker clouds
   - Wet blocks (dry slowly after rain), lots of reflective puddles
   - Raindrop ripples on puddles and water
+
+WHAT CHANGED IN 1.3
+  THE COLOUR, NOT THE GEOMETRY. Bliss's own settings file opens on
+  "#define TONE_MAP ToneMap_AgX_minimal": what makes Bliss read as Bliss, before any
+  of its lighting, is AgX - a filmic response where a hot colour rolls into its own hue
+  instead of clipping to white. That curve is not proprietary (AgX is published by Troy
+  Sobotka / Stephen Fitzpatrick; the matrices here are from Google Filament, Apache-2.0),
+  and it is pure per-pixel arithmetic, which makes it one of the few parts of Bliss an
+  integrated GPU can actually afford. Added:
+  - TONE_MAP (Look & Color > Tone Response): Off keeps Drizzle's curve; AgX is the
+    anchored grade; AgX Punchy adds contrast and chroma on top. Costs three log2, one 3x3
+    matrix and one fitted polynomial per pixel. No pow, no sqrt, no extra tap.
+    What it visibly does, measured against AgX: a lava pixel (1.00, 0.35, 0.05) comes out
+    (1.00, 0.46, 0.30) instead of the old (1.00, 0.32, 0.01) - the suppressed channels
+    rise, so the core goes white-hot orange rather than deepening into red. Greys stay
+    within 0.025 of where they were, and the curve is forced monotone.
+  - PURKINJE (Look & Color > Purkinje Shift): Bliss ships it on, and it is most of why a
+    Bliss night reads blue-green rather than merely dark. Blues advance and reds recede as
+    a pixel gets dark, weighted so the sun, lava and torchlight keep their colour, and
+    gated on the sun actually being down - it is nowhere at noon.
+  One thing this deliberately is NOT: literal AgX. The first version did the textbook
+  thing - pow() the framebuffer back to linear, run the real AgX, pow() it back - and it
+  matched the reference to a mean 0.0156, and the render was still wrong: milky, washed
+  out, mid-grey lifted from 0.5 to 0.75. AgX expects scene-linear values with headroom
+  above 1.0; this pack's gbuffer programs already tonemap and gamma-encode before the final
+  pass sees them, so a second filmic curve just lifts everything twice. What is shipped
+  instead keeps the part of AgX that no neutral curve can imitate - the inset matrix, which
+  mixes channels in the linear domain - and anchors the neutral response to this pipeline.
+  Verified against AgX warped so its own greys become the identity (tools/verify_agx.py,
+  which parses the coefficients out of lib/agx.glsl so the check cannot drift from the
+  shader): mean 0.036 over 30k colours, worst 0.145. The residual sits on saturated blues -
+  sky and water come out a shade less vivid than the reference; Saturation recovers it.
+  - docs/bliss-on-iris-xe.md: how to make Bliss itself survivable on Intel graphics, from
+    its own option names and defaults. Not a port and not a fork - Bliss is "© 2020
+    Chocapic13. All rights reserved." and nothing of it is in this repository.
 
 WHAT CHANGED IN 1.2
   Five looks that belong to the heavier packs (Eclipse / SEUS Renewed) rebuilt at

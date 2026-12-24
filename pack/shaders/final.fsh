@@ -11,6 +11,7 @@
 // one texture fetch and some ALU.
 
 #include "/lib/settings.glsl"
+#include "/lib/agx.glsl"
 
 uniform sampler2D colortex0;
 uniform float rainStrength;
@@ -128,6 +129,11 @@ void main() {
     #endif
 
     // ---- grading ----
+    // sunPosition is view space, so its y component says whether the sun is up:
+    // the only time-of-day information this pass is allowed to need.
+    float night = smoothstep(0.10, -0.20, normalize(sunPosition).y);
+
+    #if TONE_MAP == 0
     float l = dot(col, LUMA);
     col = mix(vec3(l), col, SATURATION);
     col = mix(col, vec3(l), max(rainStrength, wetness * 0.5) * 0.12);
@@ -140,6 +146,33 @@ void main() {
     // Soft filmic contrast, then a hair of lift so the blacks stay open.
     col = mix(col, col * col * (3.0 - 2.0 * col), 0.18);
     col = col * 0.98 + vec3(0.012, 0.013, 0.018);
+
+    #else
+    // AgX. Everything above - the contrast curve, the lift, the desaturation in
+    // rain - is inside this one response, so it is replaced rather than stacked:
+    // running a filmic curve on top of a filmic curve is how grades end up muddy.
+    //
+    // Cost: three multiplies, one 3x3 matrix, three log2, one fitted polynomial,
+    // one luma mix. No pow anywhere, and no extra tap. That is the whole reason a
+    // pack this small can carry a grade like this at all.
+    col = agxGrade(col, TONE_MAP == 2 ? 1.0 : 0.0);
+
+    float l = dot(col, LUMA);
+    // AgX already pulls chroma out of highlights, so the slider has less to do
+    // here than it does on the old curve; scaling it keeps one value meaningful
+    // across both modes instead of forcing a re-tune on switching.
+    col = mix(vec3(l), col, 1.0 + (SATURATION - 1.0) * 0.70);
+    col = mix(col, vec3(l), max(rainStrength, wetness * 0.5) * 0.12);
+
+    // Keep the warm-highlight / cool-shadow split, but gentler: AgX shifts hue
+    // towards warm on its own as a highlight rises, and doubling that reads orange.
+    float split = smoothstep(0.22, 0.72, l);
+    col *= mix(vec3(0.97, 0.99, 1.05), vec3(1.04, 1.00, 0.95), split);
+    #endif
+
+    #ifdef PURKINJE
+    col = purkinje(col, PURKINJE_STRENGTH, night);
+    #endif
 
     vec2 v = texcoord - 0.5;
     col *= 1.0 - dot(v, v) * 0.45;

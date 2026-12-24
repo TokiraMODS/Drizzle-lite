@@ -32,6 +32,11 @@ INCLUDE = re.compile(r'^\s*#include\s+"([^"]+)"', re.M)
 DEFINE = re.compile(r"^\s*#define\s+([A-Za-z_][A-Za-z0-9_]*)(.*)$")
 IDENT = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b")
 NON_OPTIONS = {"MC_VERSION", "GL_SPIRV", "IS_IRIS", "IRIS_VERSION", "defined"}
+# "#ifndef X" on one line with "#define X" on the next is an include guard, not an
+# option: lib/agx.glsl uses one because final.fsh and a future pass could both pull
+# it in. Treated structurally rather than by name so it cannot mask a real typo -
+# an option is never both the guard and the thing a program is compiled with.
+GUARD = re.compile(r"^\s*#ifndef\s+([A-Za-z_]\w*)\s*$\n\s*#define\s+\1\s*$", re.M)
 
 PROGRAMS = [
     ("gbuffers_skybasic", "vert"), ("gbuffers_skybasic", "frag"),
@@ -151,6 +156,7 @@ def main():
             continue
 
         bare = strip_comments(src)
+        guards = set(GUARD.findall(bare))
 
         for name in DEAD_OPTIONS:
             if name in bare:
@@ -158,7 +164,7 @@ def main():
 
         for cond in PREPROC_IF.findall(bare):
             for tok in IDENT.findall(cond):
-                if tok in known or tok in NON_OPTIONS:
+                if tok in known or tok in NON_OPTIONS or tok in guards:
                     continue
                 problems.append("%s%s: conditional on unknown option '%s'" % (prog, ext, tok))
 
