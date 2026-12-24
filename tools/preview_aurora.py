@@ -32,6 +32,12 @@ def hash12(p):
     return fract((p3[..., 0] + p3[..., 1]) * p3[..., 2])
 
 
+def hash13(p3):
+    p3 = np.mod(p3 * 0.1031, 1.0)
+    p3 = p3 + (np.sum(p3 * p3[..., ::-1], axis=-1, keepdims=True) + 33.33)
+    return np.mod((p3[..., 0] + p3[..., 1]) * p3[..., 2], 1.0)
+
+
 def vnoise(p):
     i = np.floor(p)
     f = fract(p)
@@ -135,6 +141,15 @@ def end_void_sky(wd, t):
     c = c + jetcol * (np.exp(-along * 22.0) * F(0.30) * VS)[..., None]
 
     c = c * (1.0 - enclosed * F(0.42))[..., None]
+    g = wd * F(150.0)
+    cell = np.floor(g)
+    fo = np.mod(g, 1.0) - 0.5
+    r = hash13(cell)
+    on = (r > 0.9915).astype(F)
+    tw = F(0.65) + F(0.35) * np.sin(t * (F(0.8) + r * 2.4) + r * 90.0)
+    star = on * np.exp(-np.sum(fo * fo, axis=-1) * 16.0) * tw * (F(0.35) + F(0.65) * hash13(cell + 41.0))
+    colmix = (1.0 - r)[..., None] * np.array([0.80, 0.88, 1.00], dtype=F) + r[..., None] * np.array([1.00, 0.85, 0.66], dtype=F)
+    c = c + star[..., None] * colmix * 0.9
     return c
 
 

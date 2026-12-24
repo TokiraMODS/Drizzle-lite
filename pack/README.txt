@@ -14,8 +14,10 @@ WHAT'S IN IT
   - THE END: a tilted ring of luminous gas wrapped around the sky, spiral
     filaments, jets along its axis, nebula and its own light (see "End sky" below)
   - AURORAS: green to violet curtains across a clear overworld night sky
+  - Clouds: wind-driven, broken-up edges, lit against the sun with a warm lining
+  - Water: swell + chop waves, sky reflection, subsurface glow, sun sparkle,
+    teal absorption with distance
   - Waving grass / flowers / crops / leaves (stronger wind in rain)
-  - Water: animated waves, sky reflections, sun glint
   - RAIN: slanted thin streaks, overcast lighting, rain mist, darker clouds
   - Wet blocks (dry slowly after rain), lots of reflective puddles
   - Raindrop ripples on puddles and water
@@ -28,6 +30,17 @@ WHAT CHANGED IN 1.1
     sun off screen it costs nothing. Toggle: Look & Color > God Rays.
   - AURORAS (overworld): the green -> teal -> violet curtains now belong to a
     clear overworld night sky, which is where they read best.
+  - CLOUDS rewritten: the vanilla layer is a flat alpha plate. It is now used as a
+    mask and the weather is grown out of it - three octaves that actually drift with
+    the wind, edges that fade instead of ending on a quad boundary, shading from how
+    much gas sits between a point and the sun, a warm lining near the sun, night
+    darkening and a proper fade into the haze. One texture fetch, three extra noise
+    taps, only on cloud pixels. Toggle: Volumetric Clouds.
+  - WATER rewritten where it counted: a slow swell under the chop (and the fine
+    detail fades out with distance instead of shimmering), teal absorption so depth
+    reads as depth, subsurface scatter so the crests glow looking down the sun,
+    reflection that picks up the warm band around the sun instead of mirroring a
+    flat blue slab, and the sun glint broken into sparkles rather than one streak.
   - New End sky: its own thing, not an aurora. A wide ring of gas tilted across the
     whole sky - amber on the side that catches the light, ionised cyan on the other,
     fraying into violet - wound with logarithmic spiral filaments that crawl along
@@ -50,6 +63,9 @@ WHAT CHANGED IN 1.1
       * The sky is evaluated on the signed view direction, because much of what the
         game draws as "sky" in the End is the void plane below the horizon. A ring
         tilted across the sphere shows up there too, which a horizon band could not.
+      * The sky the player actually sees in the End is vanilla's skybox, and that
+        geometry comes through gbuffers_skytextured, not gbuffers_skybasic - so the
+        End sky is implemented in both, on the same ray, and they agree.
       * No shaders/world1 folder: a dimension folder replaces the whole program
         set, so it would mean shipping every program twice more.
   - REMOVED: raindrops on the camera lens. They were the most expensive per

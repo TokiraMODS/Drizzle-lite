@@ -29,3 +29,5 @@ option.EXPOSURE=Exposure
 option.GODRAYS=God Rays
 option.GODRAYS.comment=Crepuscular rays fanning from the sun, built from the finished image. No shadow map, and the cost is skipped entirely at night, in rain or when the sun is off screen.
 option.GODRAY_STRENGTH=God Ray Strength
+option.FLUFFY_CLOUDS=Volumetric Clouds
+option.FLUFFY_CLOUDS.comment=Lights the cloud layer against the sun and grows wind-driven detail out of it, so clouds read as volume instead of a flat plate. Turn off if you need the frames - it is three extra noise taps, but only on cloud pixels.

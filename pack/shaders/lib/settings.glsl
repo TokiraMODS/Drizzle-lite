@@ -5,6 +5,7 @@
 #define PUDDLES                  // Puddles on flat ground
 #define PUDDLE_AMOUNT 1.45 //[0.80 1.00 1.20 1.45 1.70]
 #define RIPPLES                  // Raindrop ripples
+#define FLUFFY_CLOUDS            // Lit, wind-driven volumetric-ish clouds
 #define RAIN_FOG                 // Extra mist in rain
 #define END_SKY                  // End: starlit void with the accretion ring
 #define NIGHT_AURORA             // Aurora curtains in the overworld night sky

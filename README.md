@@ -51,6 +51,12 @@ Point it at a binary with `--glslang` / `GLSLANG=...`.
 
   Signal 2 exists because a loader that cannot evaluate the custom uniform used to
   leave the End completely untouched.
+- **The End's sky box does NOT come through `gbuffers_skybasic`.** Vanilla renders
+  the End's skybox (`end_sky.png`, the purple field with the exit portal baked in) as
+  textured geometry, which arrives at `gbuffers_skytextured`; `gbuffers_skybasic` only
+  gets the stars and the void plane. Writing the End sky in one program and not the
+  other is why an End sky can compile, run and still change nothing on screen. Both
+  programs call the same `endVoidSky(wd, t)` on the same reconstructed ray.
 - **The End sky is written on the signed view direction, and its filaments wind
   through `cos`/`sin`.** Feeding the winding angle straight into the noise looks
   identical in a still frame but tears along one meridian of the sky, because value

@@ -144,5 +144,20 @@ vec3 endVoidSky(vec3 wd, float t) {
          * exp(-along * 22.0) * 0.30 * VORTEX_STRENGTH;
 
     c *= 1.0 - enclosed * 0.42;
+
+    // Stars, procedurally. The End's own star field is part of the sky box texture
+    // this program replaces, so without them the sky would lose every point of
+    // light it had. A 3D grid over the view direction: unlike projecting through
+    // atan() it has no seam, and it costs two hashes and an exponential.
+    vec3 g = wd * 150.0;
+    vec3 cell = floor(g);
+    vec3 fo = fract(g) - 0.5;
+    float r = hash13(cell);
+    float on = step(0.9915, r);
+    float d2 = dot(fo, fo);
+    float tw = 0.65 + 0.35 * sin(t * (0.8 + r * 2.4) + r * 90.0);
+    c += on * exp(-d2 * 16.0) * tw * (0.35 + 0.65 * hash13(cell + 41.0))
+       * mix(vec3(0.80, 0.88, 1.00), vec3(1.00, 0.85, 0.66), r) * 0.9;
+
     return c;
 }
