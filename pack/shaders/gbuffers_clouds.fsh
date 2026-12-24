@@ -41,11 +41,24 @@ float cloudDensity(vec2 p, float plate) {
 
 void main() {
     vec4 c = texture2D(texture, texcoord) * glcolor;
-    if (c.a < 0.01) discard;
 
     float t = frameTimeCounter;
     // The sample point moves, not the texture: clouds blow across the sky.
     vec2 p = worldPos.xz + vec2(t * 0.55, t * 0.19);
+
+    #ifdef CIRRUS
+    // A higher, thinner layer on top of the main one. Deliberately not gated on
+    // the vanilla plate - that would just be more detail on the clouds that are
+    // already there instead of a second layer - and sheared the other way, so the
+    // two never look like the same noise at two scales.
+    float cir = vnoise(p * 0.00150 + vec2(t * 0.26, -t * 0.05)) * 0.62
+              + vnoise(p * 0.00620 - vec2(t * 0.09,  t * 0.31)) * 0.38;
+    cir = clamp((cir - 0.545) * 3.1, 0.0, 1.0) * (1.0 - rainStrength * 0.6);
+    #else
+    float cir = 0.0;
+    #endif
+
+    if (c.a < 0.01 && cir < 0.02) discard;
     float dens = cloudDensity(p, c.a);
 
     #ifdef FLUFFY_CLOUDS
@@ -76,6 +89,8 @@ void main() {
     litCol = mix(litCol, vec3(0.62, 0.66, 0.74), rainStrength * 0.8);
 
     float lit = clamp(dens * 0.60 + max(rim, 0.0) * 1.10 + lining * 0.65 + min(rim, 0.0) * 0.45, 0.0, 1.0);
+    // Cirrus is thin, so almost all of it catches the sun.
+    lit = mix(lit, clamp(0.50 + 0.62 * lining + 0.22 * toSun, 0.0, 1.0), cir);
     vec3 col = mix(shadowCol, litCol, lit);
 
     // A thin cloud against a low sun glows; the underside of a thick one stays cold.
@@ -83,7 +98,7 @@ void main() {
     col *= 1.0 - night * 0.82;
 
     // Soft edges: the plate's hard quad boundary becomes a fade.
-    float alpha = smoothstep(0.10, 0.55, dens) * (1.0 - rainStrength * 0.25);
+    float alpha = max(smoothstep(0.10, 0.55, dens) * (1.0 - rainStrength * 0.25), cir * 0.30);
 
     // And they must not float above the haze line.
     float f = smoothstep(far * 0.40, far * 1.15, dist);

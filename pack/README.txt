@@ -1,5 +1,5 @@
 DRIZZLE LITE - lightweight shader pack for Minecraft Java (Iris / OptiFine)
-Version 1.1
+Version 1.2
 
 INSTALL (Iris, recommended for Intel Iris Xe)
   1. Install Fabric + Iris (https://irisshaders.dev) for your Minecraft version.
@@ -21,6 +21,47 @@ WHAT'S IN IT
   - RAIN: slanted thin streaks, overcast lighting, rain mist, darker clouds
   - Wet blocks (dry slowly after rain), lots of reflective puddles
   - Raindrop ripples on puddles and water
+
+WHAT CHANGED IN 1.2
+  Five looks that belong to the heavier packs (Eclipse / SEUS Renewed) rebuilt at
+  Drizzle's frame budget - no shadow map, no composite passes, and every one of
+  them behind its own toggle. They cannot be taken from those packs: Eclipse ships
+  "© 2020 Chocapic13. All rights reserved." and SEUS Renewed has no source in its
+  ZIP at all, so what is implemented here is the behaviour, from scratch, at the
+  cost Drizzle can actually pay. What that costs in look: their depth comes from
+  ~15 full-resolution passes (GTAO, SSR, bokeh, volumetric clouds), and the parts
+  that need a buffer or a depth read are not here. What is:
+  - RAINBOWS: an arc on the antisolar point while it rains, red outer, with a
+    faint reversed secondary outside it. Zero texture taps - it is three band
+    tests against the angle between the pixel and the antisolar direction, and it
+    is switched off entirely unless it is raining and the sun is under ~42 deg.
+    Checked offline: red peaks at 42.6 deg from the antisolar point, blue at 40.6.
+  - MOON PHASES: the moon is lit by the sun instead of by whichever of nine
+    pre-drawn frames the game picks. The disc is treated as a spherical cap, so
+    the terminator is round at any resolution, needs no aspect ratio, and tilts
+    with the season. Earthshine keeps the night limb faintly visible. Craters and
+    surface detail are two noise taps on the few hundred pixels the moon covers.
+    Verified against analytic illumination (max error 0.037) - which also caught a
+    ring of fire around a new moon in the first version.
+  - HIGH CLOUD LAYER (CIRRUS): a thin streaky layer above the main one, sheared
+    the other way so the two never read as the same noise at two scales, lit the
+    way thin gas is lit - almost all of it catches the sun. Two noise taps, on
+    cloud pixels only.
+  - BLOOM: the sun, lava and fire bleed into their surroundings. Eight taps of the
+    finished image in the final pass this pack already had - two rings so the
+    footprint is round rather than a box of ghosts - screened in rather than added,
+    so it cannot push an already-bright pixel past white. No extra pass, no extra
+    buffer, but it is the most expensive toggle in the pack; turn it off first if
+    you need the frames.
+  - LEAF TRANSLUCENCY: a canopy lit from behind glows instead of going black. This
+    is the SEUS look people notice without being able to name - leaves are thin,
+    light enters the far face and leaves the near one, and a flat diffuse model
+    draws exactly that moment as a silhouette. No taps; it peaks on faces the sun
+    mask has already put in shadow, looking towards the sun.
+  - New toggles: Sky > Rainbows, Sky > High Cloud Layer, Sky > Moon Phases (with a
+    disc-size slider, since the shader is never told how big the moon quad is),
+    Look & Color > Bloom (+ strength slider), Look & Color > Leaf Translucency.
+  - The End is untouched by any of this and keeps its own sky.
 
 WHAT CHANGED IN 1.1
   - GOD RAYS: crepuscular sun rays fanning from the sun, with warm highlights and

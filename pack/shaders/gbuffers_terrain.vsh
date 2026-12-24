@@ -27,6 +27,7 @@ varying vec3 directCol;
 varying vec3 ambientCol;
 varying vec3 lightDirW;
 varying float matId;
+varying float leafFlag;
 varying float endGate;
 
 void main() {
@@ -38,6 +39,7 @@ void main() {
     bool isPlant = (id == 10002);
     bool isLeaf  = (id == 10003);
     matId = isPlant ? 1.0 : 0.0;
+    leafFlag = (isPlant || isLeaf) ? 1.0 : 0.0;
 
     vec4 pos = gbufferModelViewInverse * (gl_ModelViewMatrix * gl_Vertex);
 

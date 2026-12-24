@@ -94,6 +94,42 @@ void main() {
             float glow = sd2 * sd2 * (0.40 + 0.60 * warm);
             col += mix(vec3(1.0, 0.85, 0.55), vec3(1.0, 0.50, 0.20), warm) * glow * 0.42 * calm * dayGlow;
             col += vec3(1.0, 0.90, 0.70) * pow32(sd) * smoothstep(0.0, 0.3, sunUp) * 0.30 * calm;
+
+            // ---- rainbow ----------------------------------------------------
+            // The bow hangs on the antisolar point, so it is a circle of constant
+            // angle (about 42 degrees) around -sun. Red is the outer, larger radius
+            // and violet the inner, which is the whole trick: three offset bands of
+            // the same angular test. Only evaluated while it is raining and the sun
+            // is low enough for the arc to clear the horizon, and both of those are
+            // uniforms, so the branch is coherent and the cost on a normal frame is
+            // a compare. No taps, no buffers.
+            #ifdef RAINBOWS
+            if (rainStrength > 0.05 && sunUp < 0.73) {
+                float cosA = clamp(dot(dir, -eyeSun), -1.0, 1.0);
+                float ang = acos(cosA);
+                float bR = 1.0 - smoothstep(0.008, 0.030, abs(ang - 0.7435));
+                float bG = 1.0 - smoothstep(0.008, 0.026, abs(ang - 0.7260));
+                float bB = 1.0 - smoothstep(0.008, 0.024, abs(ang - 0.7090));
+                // Secondary bow: one and a half degrees wider, colours reversed,
+                // about a third as bright. Cheap, and it is what sells the thing.
+                float nR = 1.0 - smoothstep(0.010, 0.045, abs(ang - 0.9014));
+                float nB = 1.0 - smoothstep(0.010, 0.040, abs(ang - 0.9290));
+                float bow = max(bR, max(bG, bB)) + max(nR, nB) * 0.4;
+                if (bow > 0.002) {
+                    vec3 arc = vec3(bR * 1.00 + nB * 0.30,
+                                    bG * 0.86 + (nR * 0.30 + nB * 0.30) * 0.5,
+                                    bB * 0.95 + nR * 0.34);
+                    // Fades out with how hard it is raining (a downpour washes the
+                    // bow out), with the sun height, and towards the horizon where
+                    // the rain is not in front of you.
+                    float amt = smoothstep(0.05, 0.45, rainStrength)
+                              * (1.0 - smoothstep(0.30, 0.73, sunUp))
+                              * smoothstep(0.0, 0.14, up)
+                              * (0.55 + 0.45 * (1.0 - rainStrength));
+                    col += arc * amt * 0.42;
+                }
+            }
+            #endif
         }
 
         if (showAurora) {

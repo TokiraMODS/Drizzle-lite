@@ -23,6 +23,7 @@ varying vec3 directCol;
 varying vec3 ambientCol;
 varying vec3 lightDirW;
 varying float matId;
+varying float leafFlag;
 varying float endGate;
 
 /* DRAWBUFFERS:0 */
@@ -100,6 +101,26 @@ void main() {
     vec3 blockCol = vec3(1.0, 0.58, 0.27) * (bl * 2.4) * (1.0 - 0.45 * sunMask * dayAmt);
 
     vec3 col = albedo * (directCol * NdotL * sunMask + (ambient + blockCol) * ao);
+
+    // ---- sunlight through leaves (the SEUS canopy glow) --------------------
+    // Foliage is not opaque. Light enters the far face of a leaf and leaves the
+    // near one, so a canopy lit from behind lights up from the inside - and that
+    // is precisely the moment a flat diffuse model draws it black, because the
+    // face normal points away from the sun. Modelled with no taps and no buffers:
+    // it peaks looking into the sun on faces that are in shadow.
+    #ifdef LEAF_GLOW
+    if (leafFlag > 0.5 && dayAmt > 0.02) {
+        float dl = max(length(relPos), 0.0001);
+        float through = max(dot(-lightDirW, -relPos / dl), 0.0);
+        float t4 = through * through; t4 = t4 * t4;
+        float sss = t4 * (1.0 - NdotL) * sunMask;
+        if (sss > 0.002) {
+            col += albedo * sss * directCol
+                 * mix(vec3(0.52, 0.86, 0.38), vec3(1.00, 0.70, 0.34), 1.0 - dayAmt)
+                 * 0.9;
+        }
+    }
+    #endif
 
     // ---- wet reflections ----
     #ifdef WET_GROUND

@@ -18,12 +18,21 @@ uniform float wetness;
 uniform float frameTimeCounter;
 uniform mat4 gbufferProjection;
 uniform vec3 sunPosition;
+uniform float viewWidth;
+uniform float viewHeight;
 
 varying vec2 texcoord;
 
 /* DRAWBUFFERS:0 */
 
 const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+
+// Bright-pass gather for the bloom below: the part of a pixel that is over the
+// threshold, in the same call as the fetch so it stays one read per tap.
+vec3 brightPass(vec2 uv) {
+    vec3 s = texture2D(colortex0, uv).rgb;
+    return s * max(dot(s, LUMA) - 0.60, 0.0);
+}
 
 void main() {
     vec3 col = texture2D(colortex0, texcoord).rgb;
@@ -85,6 +94,36 @@ void main() {
                 col = 1.0 - (1.0 - col) * (1.0 - ray);
             }
         }
+    }
+    #endif
+
+    #ifdef BLOOM
+    // ---- bloom -------------------------------------------------------------
+    // The one thing every heavy pack has and a cheap pack usually skips. Done
+    // properly it is a downsample chain over three or four extra passes; here it
+    // is eight taps of the image this pass is already holding, two rings so the
+    // footprint is round rather than a box of ghosts. No extra pass, no extra
+    // buffer, and it is the last thing in the pipeline that costs fetches, so the
+    // cost is eight reads and some ALU per pixel - toggleable if that matters.
+    if (BLOOM_STRENGTH > 0.001) {
+        vec2 texel = 1.0 / vec2(viewWidth, viewHeight);
+        vec2 ri = texel * 5.5;
+        vec2 ro = texel * 13.0;
+
+        vec3 g = brightPass(texcoord + vec2(-ri.x, -ri.y))
+               + brightPass(texcoord + vec2( ri.x, -ri.y))
+               + brightPass(texcoord + vec2(-ri.x,  ri.y))
+               + brightPass(texcoord + vec2( ri.x,  ri.y));
+        g += (brightPass(texcoord + vec2(-ro.x, 0.0))
+            + brightPass(texcoord + vec2( ro.x, 0.0))
+            + brightPass(texcoord + vec2(0.0, -ro.y))
+            + brightPass(texcoord + vec2(0.0,  ro.y))) * 0.85;
+
+        // Warm, and screened in rather than added: like the godrays, this cannot
+        // push an already bright pixel past white, which is what makes bloom read
+        // as light instead of as a grey haze laid over the frame.
+        g = g * (vec3(1.10, 0.97, 0.82) * BLOOM_STRENGTH * 0.34);
+        col = 1.0 - (1.0 - col) * (1.0 - min(g, vec3(0.50)));
     }
     #endif
 

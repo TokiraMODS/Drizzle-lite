@@ -12,6 +12,15 @@
 #define NIGHT_AURORA             // Aurora curtains in the overworld night sky
 #define AURORA_STRENGTH 1.20 //[0.40 0.80 1.20 1.60 2.00]
 #define VORTEX_STRENGTH 1.00 //[0.40 0.70 1.00 1.40 1.80]
+#define RAINBOWS               // Rainbow across the sky while it rains (sun low)
+#define MOON_PHASES            // Moon lit by geometry: crescent to full, + craters
+// The moon's apparent radius in RADIANS, not pixels: atan(16/100) is
+// vanilla's own geometry, which is why the default is 0.160 (~9 deg).
+#define MOON_RADIUS 0.160 //[0.080 0.115 0.160 0.210 0.280]
+#define CIRRUS                 // High wispy cloud layer above the main one
+#define BLOOM                  // Light bleeds out of the brightest surfaces
+#define BLOOM_STRENGTH 0.55 //[0.00 0.25 0.55 0.85 1.20]
+#define LEAF_GLOW              // Sunlight through leaves and plants
 #define GODRAYS                // Crepuscular rays from the sun
 #define GODRAY_STRENGTH 0.55 //[0.00 0.25 0.55 0.85 1.20]
 #define SATURATION 1.12 //[0.80 0.90 1.00 1.12 1.25 1.40]

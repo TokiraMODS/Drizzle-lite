@@ -24,7 +24,7 @@ them, edit `pack/` and run `./build.sh <version>`.
 ## Working on it
 
 ```sh
-./build.sh 1.1                      # -> Drizzle-Lite-v1.1.zip
+./build.sh 1.2                      # -> Drizzle-Lite-v1.2.zip
 python3 tools/check_glsl.py         # structural checks (+ compiles if glslang is found)
 python3 tools/preview_aurora.py /tmp/sky      # PNGs of the End sky (needs numpy + pillow)
 python3 tools/preview_godrays.py /tmp/rays    # PNGs + blown-pixel stats for the godrays
@@ -76,6 +76,12 @@ Point it at a binary with `--glslang` / `GLSLANG=...`.
 
 - `v1.0` - initial pack: forward lighting, rain, wet ground, puddles, ripples,
   lens raindrops.
+- `v1.2` - rainbows on the antisolar point, geometry-lit moon phases, a second
+  cloud layer, an eight-tap bloom in the existing final pass, and sunlight through
+  leaves. All five are reimplementations of behaviour from Eclipse / SEUS Renewed,
+  not ports: Eclipse is *"All rights reserved"* and SEUS ships no source, and the
+  multi-pass half of their look (GTAO, SSR, bokeh, raymarched clouds) costs about
+  fifteen full-res passes, which is the whole reason this pack exists.
 - `v1.1` - a ring-of-gas End sky with its own lighting and haze, overworld night
   auroras, god rays and Bliss-style split-tone grading, lens raindrops removed,
   many more puddles, and a pile of small speed-ups.
