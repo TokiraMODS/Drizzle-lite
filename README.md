@@ -51,6 +51,11 @@ Point it at a binary with `--glslang` / `GLSLANG=...`.
 
   Signal 2 exists because a loader that cannot evaluate the custom uniform used to
   leave the End completely untouched.
+- **The End sky is written on the signed view direction, and its filaments wind
+  through `cos`/`sin`.** Feeding the winding angle straight into the noise looks
+  identical in a still frame but tears along one meridian of the sky, because value
+  noise is not periodic in phi. `tools/preview_aurora.py` renders an unwrapped dome
+  and reports the left-vs-right column delta for exactly this reason.
 - **The final pass is the only screen-space effect and it must stay uniform-
   branchable.** `final.fsh` projects the sun, and if it is night, raining or off
   screen the godray block never executes, so the pass degrades to one fetch.
@@ -65,6 +70,6 @@ Point it at a binary with `--glslang` / `GLSLANG=...`.
 
 - `v1.0` - initial pack: forward lighting, rain, wet ground, puddles, ripples,
   lens raindrops.
-- `v1.1` - animated auroras and a real sky/light for the End, god rays and
-  Bliss-style split-tone grading, lens raindrops removed, many more puddles, and
-  a pile of small speed-ups.
+- `v1.1` - a ring-of-gas End sky with its own lighting and haze, overworld night
+  auroras, god rays and Bliss-style split-tone grading, lens raindrops removed,
+  many more puddles, and a pile of small speed-ups.

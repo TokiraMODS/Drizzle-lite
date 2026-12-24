@@ -118,14 +118,16 @@ float endDetect(float endFlag, vec3 shadowDir) {
 }
 
 // Fog colour. The End sends pure black, which makes the void read as a missing
-// texture rather than a place; it gets a cold teal->violet haze that lifts
-// towards the horizon instead. `elev` is the elevation of the fogged fragment.
+// texture rather than a place; it gets the ring's own palette instead - cold
+// cyan gas, violet above it, a thread of amber light along the horizon band.
+// `elev` is the elevation of the fogged fragment.
 vec3 worldHaze(vec3 baseFog, float endGate, float elev) {
     if (endGate < 0.5) return baseFog;
     float down = clamp(-elev, 0.0, 1.0);           // looking into the void
-    float band = exp(-abs(elev - 0.06) * 4.5);     // aurora altitude
-    return vec3(0.020, 0.045, 0.055) * (1.0 - down * 0.55)
-         + vec3(0.055, 0.030, 0.095) * band * 0.9;
+    float band = exp(-abs(elev - 0.05) * 4.0);     // where the ring crosses
+    return vec3(0.018, 0.046, 0.056) * (1.0 - down * 0.6)
+         + vec3(0.050, 0.030, 0.092) * band * 0.85
+         + vec3(0.070, 0.044, 0.018) * band * band * 0.55;
 }
 
 // Light for the End. There is no sun and no moon there, and the loaders send
@@ -133,8 +135,8 @@ vec3 worldHaze(vec3 baseFog, float endGate, float elev) {
 // the colour and the direction are replaced: cold starlight plus the aurora's
 // own green glow. Runs per vertex, so the extra mood costs nothing.
 void endLight(out vec3 direct, out vec3 ambient) {
-    direct = vec3(0.20, 0.28, 0.40);          // cool key light, from high and to one side
-    ambient = vec3(0.22, 0.27, 0.39);         // violet fill with a hint of aurora green
+    direct = vec3(0.26, 0.34, 0.44);          // key light from the ring's bright side
+    ambient = vec3(0.20, 0.26, 0.40);         // violet fill with the ring's cyan in it
 }
 
 // Picks the dimension's light and returns the (world space) direction it comes
@@ -170,14 +172,16 @@ vec3 skyReflect(float y, vec3 horizon, vec3 zenith) {
     return mix(horizon, zenith, sqrt(clamp(y, 0.0, 1.0)));
 }
 
-// Reflections in the End: the void, the faint glow at its horizon and where the
-// aurora band sits. Deliberately noise-free - this runs per water pixel and the
-// band is wide and soft, so a few exponentials are enough.
+// Reflections in the End: the void, and the ring of gas crossing the sky. The ring
+// is tilted, so it cannot be placed exactly from the reflection height alone -
+// this is a wide, soft approximation of it. Noise free on purpose: it runs per
+// water pixel and a few exponentials are all it needs.
 vec3 skyReflectEnd(float y) {
     float e = clamp(y, 0.0, 1.0);
-    float d = abs(e - 0.32);
-    vec3 c = mix(vec3(0.006, 0.009, 0.018), vec3(0.020, 0.024, 0.055), sqrt(e));
-    c += vec3(0.05, 0.22, 0.15) * exp(-d * 5.0);
+    float d = abs(e - 0.38);
+    vec3 c = mix(vec3(0.006, 0.010, 0.020), vec3(0.022, 0.026, 0.058), sqrt(e));
+    c += vec3(0.06, 0.26, 0.32) * exp(-d * 4.5);            // cyan gas
+    c += vec3(0.30, 0.17, 0.06) * exp(-d * d * 26.0) * 0.8; // amber thread
     return c;
 }
 

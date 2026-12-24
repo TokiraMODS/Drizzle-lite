@@ -6,9 +6,10 @@
 #define PUDDLE_AMOUNT 1.45 //[0.80 1.00 1.20 1.45 1.70]
 #define RIPPLES                  // Raindrop ripples
 #define RAIN_FOG                 // Extra mist in rain
-#define END_SKY                  // End: starlit void with animated auroras
-#define NIGHT_AURORA             // Auroras in the overworld night sky too
-#define AURORA_STRENGTH 1.00 //[0.40 0.70 1.00 1.40 1.80]
+#define END_SKY                  // End: starlit void with the accretion ring
+#define NIGHT_AURORA             // Aurora curtains in the overworld night sky
+#define AURORA_STRENGTH 1.20 //[0.40 0.80 1.20 1.60 2.00]
+#define VORTEX_STRENGTH 1.00 //[0.40 0.70 1.00 1.40 1.80]
 #define GODRAYS                // Crepuscular rays from the sun
 #define GODRAY_STRENGTH 0.55 //[0.00 0.25 0.55 0.85 1.20]
 #define SATURATION 1.12 //[0.80 0.90 1.00 1.12 1.25 1.40]

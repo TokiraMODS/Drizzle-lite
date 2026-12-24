@@ -1,8 +1,8 @@
 #version 120
 // Drizzle Lite - sky (fragment)
 // Overworld: gradient between vanilla fog colour (horizon) and sky colour
-// (zenith) + sunset glow + twinkling stars.
-// End: starlit void with animated aurora curtains.
+// (zenith) + sunset glow + twinkling stars + auroras at night.
+// End: starlit void with a slow, tilted accretion ring (see lib/aurora.glsl).
 // Everything expensive is behind a branch, so the plain sky stays one mix().
 
 #include "/lib/settings.glsl"
@@ -53,11 +53,15 @@ void main() {
         endGate = endDetect(endFlag, shadowLightPosition);
         #endif
 
-        float auroraAmt = endGate * AURORA_STRENGTH;
+        // The auroras stay in the overworld: the End has a sky of its own and
+        // stacking both reads as noise. Clear, dark nights only - no aurora over
+        // a sunset or under the rain.
+        float auroraAmt = 0.0;
         #ifdef NIGHT_AURORA
-        // Clear, dark nights only - no aurora over a sunset or under the rain.
-        float night = 1.0 - smoothstep(-0.22, 0.02, sunUp);
-        auroraAmt = max(auroraAmt, night * (1.0 - rainStrength) * 0.55 * AURORA_STRENGTH);
+        if (endGate < 0.5) {
+            float night = 1.0 - smoothstep(-0.22, 0.02, sunUp);
+            auroraAmt = night * (1.0 - rainStrength) * AURORA_STRENGTH;
+        }
         #endif
 
         // One matrix multiply per pixel, and only when something actually needs
@@ -69,7 +73,7 @@ void main() {
 
         if (endDim) {
             // ---- the End ----
-            col = endVoidSky(up, wd.xz, frameTimeCounter);
+            col = endVoidSky(wd, frameTimeCounter);
         } else {
             // ---- overworld / everything else ----
             col = mix(fogColor, skyColor, sqrt(h));

@@ -60,20 +60,89 @@ vec3 auroraCurtains(vec2 ring, float elevIn, float t, float strength) {
     return (col * (amt + haze) + vec3(0.25, 0.90, 0.50) * foot * (0.20 + 0.80 * rays)) * strength;
 }
 
-// The End's sky: near-black indigo, a faint nebula and a teal rim where the void
-// meets the horizon. One noise tap, and it works on the signed elevation so the
-// void below the horizon is not a flat dead black either.
-vec3 endVoidSky(float elev, vec2 ring, float t) {
-    float e = clamp(abs(elev), 0.0, 1.0);
-    float below = clamp(-elev, 0.0, 1.0);
-    vec3 c = mix(vec3(0.012, 0.016, 0.030), vec3(0.030, 0.034, 0.078), sqrt(e));
+// ---------------- the End sky: a slow accretion ring ----------------
+// The auroras live in the overworld night sky now. The End gets something that
+// could not exist anywhere else: a tilted ring of luminous gas wrapped around a
+// dark core, with spiral filaments crawling along it and a faint nebula behind.
+//
+// Everything is built from the *world-space* view direction, so the ring stays
+// pinned in the sky, has no seam, and looks the same whether the ray comes from
+// the dome above the horizon or from the void plane below it - which matters,
+// because the sky the game actually draws in the End is mostly that plane.
+//
+//   AXIS is the ring's normal. It is deliberately not vertical: a ring around the
+//   zenith would be a ceiling, a tilted one is a horizon you can get lost in.
+const vec3 END_AXIS = vec3(0.24, 0.86, -0.45);
+const float ZA0 = 0.30;                       // the ring's distance along the axis
+const float RR0 = 0.954;                      // sqrt(1 - ZA0*ZA0), its radius
 
-    float n = clamp(vnoise(ring * 2.6 + vec2(3.0, -1.5) + vec2(t * 0.003, 0.0)), 0.0, 1.0);
-    c += vec3(0.080, 0.045, 0.120) * n * n * n * (0.35 + 0.65 * e);
+vec3 endVoidSky(vec3 wd, float t) {
+    // Coordinates in the ring's frame: za is height along the axis, rr is distance
+    // from it, phi is the angle around it.
+    float za = dot(wd, END_AXIS);
+    vec3 rp = wd - END_AXIS * za;
+    float rr = length(rp);
+    float phi = atan(rp.z, rp.x);
 
-    // Teal rim on both sides of the horizon line; the void swallows the light
-    // the deeper down the ray goes.
-    c += vec3(0.05, 0.12, 0.13) * exp(-abs(elev - 0.02) * 9.0) * (1.0 - below * 0.7);
-    c *= 1.0 - below * 0.45;
+    // Distance to the ring's circle on the sky sphere. band is the ring, halo is
+    // light scattered by the gas around it.
+    float dring = length(vec2(rr - RR0, za - ZA0));
+    float band = exp(-dring * dring * 12.0);
+    float halo = exp(-dring * 1.9);
+
+    // The sky enclosed by the ring (looking "through" the disk, near the axis).
+    // Keeping it darker than its surroundings is what makes the ring read as a
+    // ring in space rather than as a stripe painted on the sky.
+    float enclosed = 1.0 - smoothstep(ZA0 - 0.02, ZA0 + 0.62, za);
+
+    // Filaments: the gas winds along the ring on a logarithmic spiral and the
+    // spiral rotates with time, so it crawls instead of sliding.
+    //
+    // The winding angle is fed to the noise through cos/sin, NOT directly. Feeding
+    // phi straight in looks the same in a still render but tears along one
+    // meridian of the sky, because the noise is not periodic in phi. Wrapping it on
+    // a circle makes the pattern close on itself, which is the only reason the ring
+    // is seamless where it comes back around.
+    float wind = phi * 3.0 + log(max(dring + 0.10, 0.10)) * 1.1 - t * 0.05;
+    vec2 wc = vec2(cos(wind), sin(wind));
+    float fil = vnoise(wc * 3.4 + vec2(dring * 1.3, -dring * 0.7));
+    float turb = vnoise(vec2(rp.x, rp.z) * 3.2 + vec2(t * 0.012, za * 1.4));
+    float fine = vnoise(wc * 6.5 - vec2(turb * 1.6, dring * 2.2));
+    // The strands compress towards the core of the ring; fading the finest tap
+    // out there stops them aliasing into a woven crosshatch pattern.
+    fine *= smoothstep(0.0, 0.14, dring);
+    float rays = clamp(fil * 1.20 + fine * 0.40 + turb * 0.45 - 0.30, 0.0, 1.0);
+    rays = rays * rays * (0.55 + 0.45 * rays) + 0.10;   // strands that group into clumps                     // contrast: filaments, not mush
+    // A dust lane across the ring, breaking it up the way a real disk is broken.
+    float dustT = (dring - 0.10) * 9.0;
+    float dust = 1.0 - 0.50 * exp(-dustT * dustT) * (0.35 + 0.65 * turb);
+
+    // A wide soft nebula behind everything so the rest of the sky is never flat.
+    float neb = clamp(vnoise(vec2(rp.x, rp.z) * 1.9 + vec2(t * 0.004, -za * 1.1)), 0.0, 1.0);
+
+    float pulse = 0.86 + 0.14 * sin(t * 0.19 + phi * 2.0);
+
+    // Base void: indigo, lifted in broad patches by the nebula.
+    vec3 c = vec3(0.013, 0.016, 0.032) + vec3(0.022, 0.018, 0.050) * za * za;
+    c += vec3(0.060, 0.090, 0.115) * neb * neb * 0.85;
+    // Cold gas pools on the far side of the axis, so no part of the sky is dead.
+    c += vec3(0.030, 0.070, 0.085) * (0.5 - 0.5 * za) * (0.4 + 0.6 * neb);
+
+    // One side of the disk catches the light (amber), the other stays ionised
+    // cyan, and both fray out into violet away from the ring.
+    float side = 0.5 + 0.5 * sin(phi + 1.1);
+    vec3 gas = mix(vec3(0.30, 0.92, 0.99), vec3(1.00, 0.66, 0.24), side);
+    gas = mix(gas, vec3(0.58, 0.36, 0.96), smoothstep(0.05, 0.50, dring));
+
+    c += gas * (band * 1.10 + halo * 0.34) * dust * (0.30 + 0.95 * rays) * pulse * VORTEX_STRENGTH;
+    c += vec3(1.0, 0.94, 0.82) * exp(-dring * dring * 70.0) * 0.30 * pulse * VORTEX_STRENGTH;
+
+    // The jet: two faint cones along the axis. Cheap (one exponential) and it is
+    // what sells the ring as a real object rather than a decoration.
+    float along = 1.0 - abs(za);
+    c += mix(vec3(0.30, 0.55, 0.95), vec3(0.75, 0.35, 0.85), step(0.0, za))
+         * exp(-along * 22.0) * 0.30 * VORTEX_STRENGTH;
+
+    c *= 1.0 - enclosed * 0.42;
     return c;
 }

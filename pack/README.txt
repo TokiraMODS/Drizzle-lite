@@ -11,8 +11,9 @@ WHAT'S IN IT
   - Soft ACES tone mapping, light saturation + vignette
   - Gradient sky with a wide sun glow, twinkling stars, fog that thickens in rain
   - God rays from the sun (no shadow map, no extra passes)
-  - THE END: dark indigo void, nebula, animated aurora curtains and its own
-    cool light (see "End sky" below)
+  - THE END: a tilted ring of luminous gas wrapped around the sky, spiral
+    filaments, jets along its axis, nebula and its own light (see "End sky" below)
+  - AURORAS: green to violet curtains across a clear overworld night sky
   - Waving grass / flowers / crops / leaves (stronger wind in rain)
   - Water: animated waves, sky reflections, sun glint
   - RAIN: slanted thin streaks, overcast lighting, rain mist, darker clouds
@@ -25,20 +26,30 @@ WHAT CHANGED IN 1.1
     rays march 4 taps back towards the sun through the finished image, and the
     whole block sits behind uniform branches, so at night, in rain, or with the
     sun off screen it costs nothing. Toggle: Look & Color > God Rays.
-  - New End sky: animated auroras (curtains that drift, shear and glow onto the
-    horizon), a nebula, an End void haze instead of dead black fog, and
-    End-specific lighting.
+  - AURORAS (overworld): the green -> teal -> violet curtains now belong to a
+    clear overworld night sky, which is where they read best.
+  - New End sky: its own thing, not an aurora. A wide ring of gas tilted across the
+    whole sky - amber on the side that catches the light, ionised cyan on the other,
+    fraying into violet - wound with logarithmic spiral filaments that crawl along
+    it, a dust lane across it, two faint jets along its axis and a dark enclosed
+    disc, so it reads as an object in space rather than a stripe on the sky. Behind
+    it, a nebula so no part of the void is flat. Plus an End haze instead of dead
+    black fog, End-specific light, and water that reflects the ring.
+      * The ring is built from the world-space view direction and the filaments wind
+        through cos/sin, so the pattern closes on itself: no tear anywhere on the
+        sphere, and it stays pinned in the sky while you turn.
       * The End has no sun and the loaders send shadowLightPosition = 0 there, so
         the old shader was normalising a zero vector. End lighting was broken,
-        not just ugly. It now uses cool starlight + aurora green.
+        not just ugly. It now uses cool starlight from the ring's bright side.
       * Dimension detection stacks two signals (see lib/common.glsl): the
         endFlag custom uniform, and shadowLightPosition being the zero vector -
         both loaders document it as carrying the ender dragon flash in the End,
         and it can never be zero outside it. Either one alone is enough, so the
         End works even on a loader that cannot evaluate custom uniforms, and the
         overworld can never accidentally trigger it.
-      * The curtains also work on downward rays, because most of what the game
-        draws as "sky" in the End is the void plane below the horizon.
+      * The sky is evaluated on the signed view direction, because much of what the
+        game draws as "sky" in the End is the void plane below the horizon. A ring
+        tilted across the sphere shows up there too, which a horizon band could not.
       * No shaders/world1 folder: a dimension folder replaces the whole program
         set, so it would mean shipping every program twice more.
   - REMOVED: raindrops on the camera lens. They were the most expensive per
@@ -47,8 +58,7 @@ WHAT CHANGED IN 1.1
     to be excluded completely, which is why puddles were rare), the threshold is
     lower, and there is a Puddle Amount slider (default 1.45) to push it
     further. Puddles have a darker centre and a soft edge now.
-  - Bigger, hazier sun glow in the sky; warm/cool split toning and slightly
-    open blacks.
+  - Warm/cool split toning, slightly open blacks, and a tighter sun glow in the sky.
   - Faster: sky vectors normalised per vertex instead of per pixel, toLinear()
     of the sky/fog colours hoisted out of the dry terrain path (6 pow() per
     pixel, only needed while wet), specular lobes by repeated squaring instead
@@ -65,5 +75,5 @@ TIPS FOR INTEL IRIS XE
     the final pass that samples more than once), then Puddles and Night Auroras,
     then lower the render distance.
 
-Shader options live in the Iris shader menu: Rain & Weather / Sky & End /
-Look & Color.
+Shader options live in the Iris shader menu: Rain & Weather / Sky & End (Ring
+Intensity, Night Auroras, Aurora Strength) / Look & Color.
