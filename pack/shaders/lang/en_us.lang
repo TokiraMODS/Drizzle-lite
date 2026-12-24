@@ -31,3 +31,6 @@ option.GODRAYS.comment=Crepuscular rays fanning from the sun, built from the fin
 option.GODRAY_STRENGTH=God Ray Strength
 option.FLUFFY_CLOUDS=Volumetric Clouds
 option.FLUFFY_CLOUDS.comment=Lights the cloud layer against the sun and grows wind-driven detail out of it, so clouds read as volume instead of a flat plate. Turn off if you need the frames - it is three extra noise taps, but only on cloud pixels.
+option.WATER_REFLECT=Water Reflectivity
+option.WATER_REFLECT.comment=How strongly the surface mirrors the sky. Physically water barely reflects unless you look along it; this raises the whole curve, so lower it if the water looks like a mirror and raise it if it looks like a hole.
+option.Water=Water

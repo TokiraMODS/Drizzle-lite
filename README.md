@@ -79,3 +79,11 @@ Point it at a binary with `--glslang` / `GLSLANG=...`.
 - `v1.1` - a ring-of-gas End sky with its own lighting and haze, overworld night
   auroras, god rays and Bliss-style split-tone grading, lens raindrops removed,
   many more puddles, and a pile of small speed-ups.
+
+- `tools/preview_water.py` - ports the `gbuffers_water.fsh` water branch onto a
+  synthetic river and renders day / golden hour / storm / moonlight, so the surface
+  can be judged as an image instead of as reasoning. Prints per-case statistics:
+  mean, luma range, local structure at 5/15/45 px (the number that separates "sheet
+  of glass" from moving water), slope distribution and Fresnel. `WATER_PITCH`,
+  `WAVE_STRENGTH` and `WATER_REFLECT` come from the environment. Any constant that
+  changes in the shader has to change here too.

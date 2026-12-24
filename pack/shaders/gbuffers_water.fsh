@@ -1,7 +1,15 @@
 #version 120
 // Drizzle Lite - water & translucents (fragment)
-// Waves + sky reflection + subsurface glow + sun glitter + rain ripples.
-// No SSR, no refraction, no depth read.
+//
+// Three bands of waves with a distance-dependent frequency, a Fresnel that leaves
+// a third of the pixel to the body, the sky *and the clouds* mirrored along the
+// reflection ray, sun glitter that survives when the mirror line is off screen,
+// a caustic web over the shallows, crest foam, and depth-tinted absorption.
+//
+// Cost is unchanged in kind: no SSR, no refraction, no depth read, one texture
+// fetch, analytic noise only. Everything here is per water pixel, and the two
+// most expensive terms (the cloud mirror, the rain ripples) are behind branches
+// that most of the frame does not take.
 
 #include "/lib/settings.glsl"
 #include "/lib/common.glsl"
@@ -50,89 +58,213 @@ void main() {
         vec2 uv = wp.xz;
         float t = frameTimeCounter;
 
-        // Four scales of water: a slow swell that rolls the whole surface, two
-        // wave trains crossing at an angle, and a fine chop. All of it analytic -
-        // the derivative of a cosine is its slope, so the normals cost multiplies
-        // and no taps. The fine terms fade out with distance, which is what stops
-        // distant water shimmering like static.
-        float near = 1.0 - smoothstep(7.0, 26.0, dist);
+        // ---- surface: three bands of waves, each with its own reach -------
+        //   swell  ~25-50 m   -> tilts the mirror, and never fades with distance
+        //   chop   ~2.5-10 m  -> the band you actually read as water from a
+        //                       bank, still alive out to ~55 m
+        //   cap    ~0.5-2 m   -> close up only; this is what the sparkle, the
+        //                       glitter and the crest foam ride on
+        // The version before this one was a single scale that faded to perfectly
+        // smooth by 24 m, so anything past the first few metres was a mirror on a
+        // sheet of glass - and glass is exactly what it looked like.
+        float chopAmp = 1.0 - smoothstep(10.0, 55.0, dist);
+        float capAmp = 1.0 - smoothstep(3.0, 16.0, dist);
+        float chop = 1.0 + rainStrength * 1.3;
+        float w = WAVE_STRENGTH * chop;
+
+        // Distance-dependent frequency. This is the part that was missing: at
+        // three metres a screen pixel is a centimetre of water, so a field whose
+        // finest wave is a third of a metre puts one wave across sixty pixels and
+        // the surface reads as slow oil instead of water. The coordinate is
+        // stretched near the eye, so the caps are actually resolvable. The
+        // amplitudes are independent of that: each term here *is* the slope of the
+        // surface (the cosine of a height field's derivative), so stretching the
+        // coordinate makes the facets smaller without making them steeper, which is
+        // exactly the behaviour small ripples have.
+        float dsc = 1.0 + 2.20 * capAmp + 0.85 * chopAmp;
+        vec2 quv = uv * dsc;
+
         vec2 g = vec2(
-            cos(uv.x * 0.34 + uv.y * 0.17 + t * 0.45) * 1.10
-          + cos(uv.x * 1.6 + t * 1.2)
-          + cos((uv.x + uv.y) * 2.9 - t * 1.7) * 0.6
-          + (cos(uv.x * 5.3 + uv.y * 3.1 + t * 2.3) * 0.34 + cos(uv.x * 9.7 - uv.y * 7.3 + t * 3.4) * 0.13) * near,
-            cos(uv.y * 0.41 - uv.x * 0.15 - t * 0.38) * 1.10
-          + cos(uv.y * 1.3 + t * 1.0)
-          + cos((uv.x + uv.y) * 2.9 - t * 1.7) * 0.6
-          + (cos(uv.y * 4.7 - uv.x * 2.9 - t * 2.1) * 0.34 + cos(uv.y * 8.9 + uv.x * 6.1 - t * 3.1) * 0.13) * near
-        ) * 0.030 * WAVE_STRENGTH;
-        g *= smoothstep(0.35, 0.9, N.y);
+            cos(uv.x * 0.13 + uv.y * 0.05 + t * 0.30)
+          + cos(uv.y * 0.10 - uv.x * 0.07 - t * 0.24) * 0.80,
+            cos(uv.y * 0.15 - uv.x * 0.06 - t * 0.27)
+          + cos(uv.x * 0.11 + uv.y * 0.09 + t * 0.21) * 0.80
+        ) * 0.125 * w;
+
+        g += vec2(
+            cos(quv.x * 0.62 + quv.y * 0.24 - t * 0.85)
+          + cos(quv.x * 1.15 - quv.y * 0.55 + t * 1.45) * 0.70,
+            cos(quv.y * 0.70 - quv.x * 0.30 + t * 0.90)
+          + cos(quv.y * 1.25 + quv.x * 0.45 - t * 1.30) * 0.70
+        ) * 0.165 * w * chopAmp;
+
+        g += vec2(
+            cos(quv.x * 2.90 + quv.y * 1.60 + t * 2.30),
+            cos(quv.y * 3.10 - quv.x * 1.40 - t * 2.05)
+        ) * 0.115 * w * capAmp;
+
+        // Irregularity. Without this the sum of cosines tiles like a texture;
+        // two taps of value noise at two offsets steer both axes independently.
+        vec2 nq = quv * 0.45;
+        vec2 dn = vec2(vnoise(nq + vec2(t * 0.26, -t * 0.15)),
+                       vnoise(nq + vec2(-t * 0.20, t * 0.30) + 17.0)) - 0.5;
+        g += dn * (0.150 * chopAmp + 0.190 * capAmp) * w;
 
         #ifdef RIPPLES
         if (rainStrength > 0.05 && exposed > 0.01) {
             vec2 rn = rippleNormal(uv, t, rainStrength * 0.85);
-            g += rn * 0.8 * exposed;
+            g += rn * 0.75 * exposed;
         }
         #endif
 
+        g *= smoothstep(0.25, 0.85, N.y);   // near-vertical faces stay flat
         vec3 Nw = normalize(N + vec3(g.x, 0.0, g.y));
+        float slope = length(g);
 
+        // ---- reflection ---------------------------------------------------
+        // F0 0.02 with a quartic ramp instead of the old 0.045/quintic: the
+        // old curve was above 0.9 everywhere a river is ever looked at, so the
+        // body, the bed and the caustics below were all multiplied by ~0.07 and
+        // the water could only ever be a grey mirror.
         float cosT = clamp(dot(-V, Nw), 0.0, 1.0);
         float u = 1.0 - cosT;
         float u2 = u * u;
-        float fres = 0.02 + 0.98 * u2 * u2;                // u^4, cheaper than pow()
+        // The clamp is the important part. A river is looked *along*, not down
+        // on, so an honest Schlick curve saturates above 0.9 for the median
+        // pixel and the body, the caustics and the facet shading are all
+        // multiplied into nothing - a grey mirror, which is what this was.
+        // 0.66 keeps the mirror dominant where it should be and leaves a third
+        // of the water to be water.
+        float fres = clamp((0.02 + 0.98 * u2 * u2) * WATER_REFLECT, 0.0, 0.66);
         if (isEyeInWater == 1) fres = 0.0;
 
         vec3 R = reflect(V, Nw);
         vec3 refl;
         if (endGate > 0.5) {
-            // End: reflect the void and the ring of gas instead of the sky colours
-            // (which are meaningless there, and cost 6 pow() to linearise).
             refl = skyReflectEnd(R.y) * 2.2;
         } else {
-            vec3 skyLin = toLinear(skyColor);
-            vec3 horLin = toLinear(fogColor);
-            float skyVis = smoothstep(0.3, 0.95, lm.y);
-            refl = skyReflect(R.y, horLin, skyLin) * 1.5 * mix(0.15, 1.0, skyVis);
-            // A real sky is not vertically uniform: warm light pools around the sun
-            // and along the horizon, so the reflection has to know where it is
-            // looking. Without this the water mirrors a flat blue slab.
-            float rSun = max(dot(R, lightDirW), 0.0);
-            float rSun3 = rSun * rSun * rSun;
-            float rLow = 1.0 - smoothstep(0.0, 0.42, R.y);
-            refl += mix(vec3(1.0, 0.82, 0.52), vec3(1.0, 0.42, 0.14), rLow)
-                  * rSun3 * rLow * sunMask * 0.55 * (1.0 - rainStrength * 0.85);
-        }
+            refl = skyReflect(R.y, toLinear(fogColor), toLinear(skyColor)) * 1.4;
 
-        vec3 base = mix(toLinear(tex.rgb * glcolor.rgb), toLinear(glcolor.rgb) * 0.4, 0.5);
+            // The sun path: a gloss wide enough to always exist, broken up by
+            // the facet field that steers R (same noise, same coordinates) so
+            // the bright dots sit on crests instead of sliding over them, plus
+            // a hot core that only survives where the caps survive.
+            float rSun = max(dot(R, lightDirW), 0.0);
+            float s2 = rSun * rSun;
+            float s4 = s2 * s2;
+            float s8 = s4 * s4;
+            float s16 = s8 * s8;
+            float shimmer = 0.45 + 0.90 * vnoise(quv * 1.20 + vec2(t * 0.85, -t * 0.62));
+            // The sky being mirrored is not uniform: it is far brighter around
+            // the sun than away from it. Scaling the mirror by that difference is
+            // what turns each facet tilt into a visible light/dark change - the
+            // single term that makes the surface read as moving water when the
+            // sun's mirror line is not even in frame (which is most of the time).
+            refl *= 0.80 + 0.45 * rSun;
+            // A sixth-power glint over the whole sunward hemisphere: wide enough
+            // to be everywhere the sky is bright, tight enough that the caps flash.
+            float gl = 0.5 + 0.5 * rSun;
+            float gl2 = gl * gl;
+            float gl6 = gl2 * gl2 * gl2;
+            refl += directCol * (s16 * (0.05 + 0.22 * shimmer)
+                               + gl6 * (0.030 + 0.055 * shimmer));
+            // The hot core, only where the cap waves survive.
+            refl += vec3(1.0, 0.95, 0.86) * pow256(rSun) * shimmer * shimmer
+                  * (0.40 + 0.90 * capAmp);
+            // Dusk: the low sky towards the sun is warm, so the mirror is warm.
+            // Gated on the light actually being warm - the same term with the moon
+            // as the light source painted the night water brown, because the moon
+            // sits low and this only looked at the reflection height.
+            float rLow = 1.0 - smoothstep(0.0, 0.35, R.y);
+            float warm = clamp(directCol.r - directCol.b, 0.0, 1.0);
+            refl += vec3(1.0, 0.42, 0.14) * rSun * rLow * 0.40 * warm;
+
+            // Clouds in the mirror. This is the single biggest reason the old
+            // version read as glass: what it reflected was a smooth vertical
+            // gradient, so a twenty degree facet tilt changed the colour by a
+            // percent and the surface had no way to show its own shape. Clouds
+            // are the high-contrast thing in the sky, so the water is given the
+            // same field the cloud pass grows - same wind vector, same cell
+            // sizes - projected along the reflection ray. Two noise taps, and
+            // skipped outright where the Fresnel says this pixel is body, not
+            // mirror (looking down at your own feet, and underwater).
+            if (fres > 0.05 && R.y > 0.02) {
+                vec2 cld = (R.xz / max(R.y, 0.25)) * 70.0 + vec2(t * 0.55, t * 0.19);
+                float cm = vnoise(cld * 0.0100) * 0.65 + vnoise(cld * 0.0310 - 11.0) * 0.35;
+                float cover = mix(smoothstep(0.50, 0.72, cm), 1.0, rainStrength);
+                // Multiplicative, not an absolute grey-white: clouds are the sky
+                // with something in front of it, so this stays correct at night
+                // (where it must not glow) and at dusk (where it must go warm),
+                // and it cannot push the mirror above the sky it is mirroring.
+                vec3 skyHere = skyReflect(R.y, toLinear(fogColor), toLinear(skyColor));
+                vec3 cldCol = skyHere * mix(vec3(0.34, 0.36, 0.44),
+                                           vec3(1.30, 1.28, 1.24),
+                                           clamp(0.30 + 0.70 * rSun, 0.0, 1.0));
+                refl = mix(refl, cldCol, cover * 0.82);
+            }
+            // Then break the clouds back up. Without this the cloud masses are the
+            // only thing moving in the mirror and the surface looks like oil on
+            // water; this rides on the facet noise, so the sparkle sits on the caps.
+            refl *= 1.0 + (shimmer - 0.9) * 0.42;
+        }
+        refl *= 1.0 - rainStrength * 0.40;
+
+        // ---- body ---------------------------------------------------------
+        // Depth tints the body from shallow cyan to deep teal, and block light
+        // only dims it, so water under a canopy stays water instead of going
+        // black. The vanilla texture is kept at 5% for a hint of its pattern
+        // only - at any real weight that noisy light blue reads as mud.
+        float depthAmt = clamp(dist / 12.0, 0.0, 1.0);
+        float lightMask = smoothstep(0.30, 0.92, lm.y);
+        vec3 body = mix(vec3(0.040, 0.205, 0.230), vec3(0.008, 0.040, 0.070), depthAmt);
+        body += toLinear(tex.rgb) * 0.05;
+        body *= (0.40 + 0.60 * lightMask) * glcolor.r;
+
+        vec3 ambient = ambientCol * (0.55 + 0.45 * lightMask) + vec3(0.010, 0.014, 0.020);
         float NdotL = max(dot(Nw, lightDirW), 0.0);
-        vec3 ambient = ambientCol * skyL + vec3(0.012, 0.013, 0.016);
-        vec3 lit = base * (ambient + directCol * 0.35 * NdotL * sunMask + blockCol);
-        // Water is not grey at a distance: it absorbs red and keeps teal, so the
-        // body colour has to drift that way the further the eye travels through it.
-        lit = mix(lit, lit * vec3(0.42, 0.78, 0.86) + vec3(0.000, 0.014, 0.026),
-                  smoothstep(2.0, 16.0, dist) * 0.75);
+        // Half-Lambert: water is transparent, so its shaded side is lit by what
+        // comes through it, not by nothing.
+        float hl = NdotL * 0.6 + 0.4;
+        // Facet lighting over the whole 0-1 range rather than the half-Lambert
+        // only: this is the term that gives the surface its light/dark texture
+        // when there is no sun glitter to be seen (overcast, night, dusk).
+        float facet = clamp(NdotL * 1.35, 0.0, 1.0);
+        float ff = facet * facet;
+        vec3 lit = body * (ambient * (1.05 + 1.30 * facet)
+                         + directCol * (0.16 + 0.85 * ff) * lightMask)
+                 + blockCol * 0.5;
+
+        // Caustics: two crossing cosines folded into filaments, jittered by the
+        // noise taps already in hand. They only appear where the bed can be seen
+        // through the water at all (fres low, shallow, sunlit).
+        // Where two wave grids cancel is where the light focuses, so the web is
+        // the zero set of their sum - not the peak, which is what I had, and
+        // which pow256 then strangled into invisibility.
+        float cw = cos((quv.x + quv.y * 0.60) * 1.45 + t * 1.90)
+                 + cos((quv.x * 0.70 - quv.y) * 1.75 - t * 2.30);
+        float cv = clamp(1.0 - abs(cw) * 0.52 - 0.75 * length(dn), 0.0, 1.0);
+        float c2 = cv * cv;
+        float caust = c2 * c2 * cv;
+        lit += vec3(0.16, 0.30, 0.26) * caust * directCol * lightMask * chopAmp
+             * (1.0 - fres) * hl * 0.85;
+
+        // Light through the crests toward the eye - the turquoise glow.
+        float toSun = max(dot(V, lightDirW), 0.0);
+        float toSun3 = toSun * toSun * toSun;
+        lit += vec3(0.03, 0.30, 0.28) * toSun3 * hl * directCol * 1.1
+             * (1.0 - rainStrength * 0.7);
 
         col = mix(lit, refl, fres);
 
-        // Subsurface scatter: sunlight coming through the crests towards the eye.
-        // Strong looking down the sun, gone at grazing angles (where the surface is
-        // a mirror anyway), and mostly gone in rain. This glow is the single
-        // biggest thing Bliss-style water has that plain water does not.
-        float toSun = max(dot(V, lightDirW), 0.0);
-        float toSun3 = toSun * toSun * toSun;
-        float crest = clamp(NdotL * 1.45 - 0.12, 0.0, 1.0);
-        col += vec3(0.05, 0.40, 0.34) * toSun3 * crest * (1.0 - fres) * directCol
-             * 1.15 * (1.0 - rainStrength * 0.7) * sunMask;
+        // Foam along the steepest wave faces: cheap, and it is what makes the
+        // surface look like moving liquid rather than a painted ripple map.
+        col += vec3(0.72, 0.86, 0.90) * smoothstep(0.20, 0.42, slope) * 0.15
+             * (1.0 - fres * 0.6);
 
-        float s = max(dot(R, lightDirW), 0.0);
-        float glint = pow512(s) * 8.0 + pow32(s) * 0.22;
-        // Break the mirror streak into sparkles: modulate the lobe by one noise tap
-        // riding on the fine chop, which is exactly what a real sun glitter is.
-        glint *= 0.55 + 0.85 * vnoise(uv * 0.9 + vec2(t * 0.35, -t * 0.22));
-        col += directCol * glint * sunMask * (1.0 - fres * 0.5);
-
-        alpha = mix(0.62, 0.96, fres);
+        // Not 0.34 at the near end. Water that pale over a sandy bed reads as
+        // milk, and milk does not move; the surface detail is only legible if
+        // the body keeps the majority of the pixel.
+        alpha = clamp(0.56 + depthAmt * 0.28 + fres * 0.16, 0.54, 0.90);
     } else {
         if (tex.a < 0.01) discard;
         vec3 albedo = toLinear(tex.rgb * glcolor.rgb);

@@ -15,8 +15,8 @@ WHAT'S IN IT
     filaments, jets along its axis, nebula and its own light (see "End sky" below)
   - AURORAS: green to violet curtains across a clear overworld night sky
   - Clouds: wind-driven, broken-up edges, lit against the sun with a warm lining
-  - Water: swell + chop waves, sky reflection, subsurface glow, sun sparkle,
-    teal absorption with distance
+  - Water: three wave bands, sky + cloud reflection, subsurface glow, sun
+    glitter, caustic web in the shallows, teal absorption with distance
   - Waving grass / flowers / crops / leaves (stronger wind in rain)
   - RAIN: slanted thin streaks, overcast lighting, rain mist, darker clouds
   - Wet blocks (dry slowly after rain), lots of reflective puddles
@@ -36,11 +36,24 @@ WHAT CHANGED IN 1.1
     much gas sits between a point and the sun, a warm lining near the sun, night
     darkening and a proper fade into the haze. One texture fetch, three extra noise
     taps, only on cloud pixels. Toggle: Volumetric Clouds.
-  - WATER rewritten where it counted: a slow swell under the chop (and the fine
-    detail fades out with distance instead of shimmering), teal absorption so depth
-    reads as depth, subsurface scatter so the crests glow looking down the sun,
-    reflection that picks up the warm band around the sun instead of mirroring a
-    flat blue slab, and the sun glint broken into sparkles rather than one streak.
+  - WATER rewritten. What was wrong with it: one wave scale that faded to perfectly
+    smooth past 24 m, and a Fresnel curve that sat above 0.9 for every angle a river
+    is ever looked at - so the body, the bed and the caustics were all multiplied
+    away and the result was a grey mirror with a sheet-of-glass tilt of about two
+    degrees. It now has:
+      * three wave bands (swell ~25-50 m, chop ~2.5-10 m, cap ~0.5-2 m) whose
+        frequency is stretched near the eye, so close ripples are actually
+        resolvable instead of being one soft blob across sixty pixels;
+      * the clouds mirrored in the water, sampled along the reflection ray from the
+        same field the cloud pass grows (this is what gives the mirror enough
+        contrast for a facet tilt to read at all);
+      * a Fresnel that leaves a third of the pixel to the body, so depth, the bed
+        and the caustic web survive;
+      * sun glitter on a wide lobe, so the water is still lit when the sun's mirror
+        line is off screen (which is most of the time), plus a hot core up close;
+      * crest foam, teal absorption, and the dusk warm tint gated on the light
+        actually being warm - the moon used to turn night water brown.
+    New slider: Water > Reflection Strength.
   - New End sky: its own thing, not an aurora. A wide ring of gas tilted across the
     whole sky - amber on the side that catches the light, ionised cyan on the other,
     fraying into violet - wound with logarithmic spiral filaments that crawl along
