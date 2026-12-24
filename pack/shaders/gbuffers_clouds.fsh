@@ -19,6 +19,7 @@ uniform vec3 fogColor;
 uniform vec3 skyColor;
 uniform float far;
 uniform float rainStrength;
+uniform int worldDay;
 uniform float frameTimeCounter;
 
 varying vec2 texcoord;
@@ -60,6 +61,9 @@ void main() {
 
     if (c.a < 0.01 && cir < 0.02) discard;
     float dens = cloudDensity(p, c.a);
+    // A dry day holds fewer, thinner clouds and a wet one closes up. Scaled on
+    // density rather than coverage so the shapes stay the ones the wind is carrying.
+    dens *= mix(1.0, dayMood(float(worldDay)).x, 1.0 - rainStrength * 0.6);
 
     #ifdef FLUFFY_CLOUDS
     // Compare against the volume shifted towards the sun. Where the neighbour is

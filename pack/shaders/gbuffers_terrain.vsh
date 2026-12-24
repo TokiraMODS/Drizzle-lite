@@ -15,6 +15,7 @@ uniform vec3 upPosition;
 uniform vec3 shadowLightPosition;
 uniform vec3 skyColor;
 uniform float rainStrength;
+uniform int worldDay;
 uniform float frameTimeCounter;
 uniform float endFlag;
 
@@ -73,7 +74,7 @@ void main() {
     // water reflection and the End haze, and it is cheap enough to not
     // want to be repeated on every pixel.
     endGate = endDetect(endFlag, shadowLightPosition);
-    sceneLight(endGate, sunUp, rainStrength, toLinear(skyColor),
+    sceneLight(endGate, sunUp, rainStrength, toLinear(skyColor), float(worldDay),
                mat3(gbufferModelViewInverse), shadowLightPosition,
                lightDirW, dc, ac);
     directCol = dc;

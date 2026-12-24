@@ -22,6 +22,8 @@ uniform vec3 shadowLightPosition;
 // End biome. Stays 0.0 if the loader cannot evaluate it, in which case the
 // dragon-flash test in endDetect() still recognises the End.
 uniform float endFlag;
+uniform int worldDay;
+uniform int worldTime;
 
 varying vec4 starData;
 varying vec3 eyeUp;
@@ -38,6 +40,9 @@ void main() {
         float seed = floor(starData.r * 63.0);
         float tw = 0.78 + 0.22 * sin(frameTimeCounter * 1.9 + seed * 1.7);
         col = vec3(0.85, 0.90, 1.0) * (0.6 + 0.4 * starData.r) * tw;
+        // A hazy day takes the stars with it. The End has no day cycle to obey,
+        // and its star field arrives through this same branch, so it is excluded.
+        if (endFlag < 0.5) col *= clamp(dayMood(float(worldDay)).w, 0.42, 1.38);
     } else {
         vec4 p = gbufferProjectionInverse * vec4(gl_FragCoord.xy / vec2(viewWidth, viewHeight) * 2.0 - 1.0, 1.0, 1.0);
         vec3 dir = normalize(p.xyz / p.w);
@@ -56,11 +61,16 @@ void main() {
         // The auroras stay in the overworld: the End has a sky of its own and
         // stacking both reads as noise. Clear, dark nights only - no aurora over
         // a sunset or under the rain.
+        // Only used on the overworld paths; computed once here so every branch
+        // below agrees about what kind of day it is.
+        vec4 mood = dayMood(float(worldDay));
+        vec2 veil = todVeil(mod(float(worldTime), 24000.0) / 24000.0);
+
         float auroraAmt = 0.0;
         #ifdef NIGHT_AURORA
         if (endGate < 0.5) {
             float night = 1.0 - smoothstep(-0.22, 0.02, sunUp);
-            auroraAmt = night * (1.0 - rainStrength) * AURORA_STRENGTH;
+            auroraAmt = night * (1.0 - rainStrength) * AURORA_STRENGTH * clamp(mood.w, 0.42, 1.38);
         }
         #endif
 
@@ -79,6 +89,14 @@ void main() {
             col = mix(fogColor, skyColor, sqrt(h));
             // Vanilla's sky colour fades to black at night; keep a little depth.
             col = max(col, vec3(0.012, 0.018, 0.040) * sqrt(h));
+
+            // Humid days lift the whole dome toward the horizon colour, and mist does
+            // it near the ground specifically. Both are weights on colours the game
+            // already sent rather than a colour of their own - laying an absolute
+            // value over the sky is the mistake that once made the night glow.
+            float milk = clamp((mood.y - 1.0) * 0.40, 0.0, 0.32) * (1.0 - h * 0.55)
+                       + (veil.x + veil.y * 0.65) * (1.0 - h) * (1.0 - h) * 0.90;
+            col = mix(col, mistTint(col, veil), milk);
 
             // Sunset / sunrise glow + soft daytime halo around the sun
             float sd = max(dot(dir, eyeSun), 0.0);

@@ -24,7 +24,7 @@ them, edit `pack/` and run `./build.sh <version>`.
 ## Working on it
 
 ```sh
-./build.sh 1.3                      # -> Drizzle-Lite-v1.3.zip
+./build.sh 1.4                      # -> Drizzle-Lite-v1.4.zip
 python3 tools/check_glsl.py         # structural checks (+ compiles if glslang is found)
 python3 tools/preview_aurora.py /tmp/sky      # PNGs of the End sky (needs numpy + pillow)
 python3 tools/preview_godrays.py /tmp/rays    # PNGs + blown-pixel stats for the godrays
@@ -76,6 +76,11 @@ Point it at a binary with `--glslang` / `GLSLANG=...`.
 
 - `v1.0` - initial pack: forward lighting, rain, wet ground, puddles, ripples,
   lens raindrops.
+- `v1.4` - Bliss's scene variation: a per-day atmosphere hash (cloud cover, air
+  haze, sun temperature and night clarity driven from one dryness value so the weather
+  coheres) plus morning mist and evening haze on the horizon. A hash per vertex and a
+  mix per pixel - no pass, no tap. `DAY_VARIATION_STRENGTH 0` restores 1.3 exactly,
+  which is now enforced by `tools/verify_scene.py` rather than asserted.
 - `v1.3` - AgX-flavoured grading and the Purkinje night shift, the colour half of
   Bliss at three `log2` per pixel and no extra pass. Deliberately *not* literal AgX: run
   against this pack's already-tonemapped, already-encoded buffer, the real curve matches

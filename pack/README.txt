@@ -1,5 +1,5 @@
 DRIZZLE LITE - lightweight shader pack for Minecraft Java (Iris / OptiFine)
-Version 1.3
+Version 1.4
 
 INSTALL (Iris, recommended for Intel Iris Xe)
   1. Install Fabric + Iris (https://irisshaders.dev) for your Minecraft version.
@@ -21,6 +21,41 @@ WHAT'S IN IT
   - RAIN: slanted thin streaks, overcast lighting, rain mist, darker clouds
   - Wet blocks (dry slowly after rain), lots of reflective puddles
   - Raindrop ripples on puddles and water
+
+WHAT CHANGED IN 1.4
+  SCENE VARIATION - the Bliss habit of a different day, for a hash per vertex.
+  - DAILY ATMOSPHERE (Rain > Daily Atmosphere): one value hashed from the day number
+    drives cloud cover, air haze, sun temperature and night clarity TOGETHER, so a
+    damp day is cloudier AND hazier AND worse for stars, the way weather actually
+    coheres. Rolling those four independently gives you a day that is simultaneously
+    the cloudiest and the clearest, which reads as a bug rather than as weather.
+    It changes the lighting the pack already does rather than adding any: fog density,
+    cloud density, star and aurora strength, and the sun's colour.
+    An overcast day now behaves like rain without the wet ground - direct sun softens
+    to about 78%, the ambient lifts and flattens toward grey, using the same branch as
+    the overcast-rain path so the two agree. Costs nothing per pixel beyond the mix.
+  - MORNING MIST & EVENING HAZE (Rain > Morning Mist & Evening Haze): a veil that
+    pools in the first hour after sunrise and again before sunset, strongest at
+    distance and barely there at your feet, cool and pale in the morning, amber in the
+    evening. Clear by noon, independent of rain, and expressed as a weight on the
+    scene's own fog colour - never an absolute colour, because an absolute veil glows
+    at night.
+  Both default on, both fully reversible: DAY_VARIATION_STRENGTH 0 and MIST_STRENGTH 0
+  return the pack to exactly its 1.3 appearance. That is a promise, not a vibe - the
+  first version's haze and clarity ranges straddled 1.11 and 0.92, so switching the
+  feature OFF still left the world 11% foggier and every night dimmer than 1.3. Fixed,
+  and tools/verify_scene.py now refuses to pass if any range stops straddling 1.0.
+  tools/verify_scene.py also checks what cannot be seen in a single frame: that the day
+  hash produces 64 distinct values across 64 days rather than a degenerate ramp, that
+  fog stays monotone with distance on both a dry and a damp day, that damp is foggier
+  than dry by a visible margin at 120 m (+0.062), that the mist windows never overlap,
+  that the veil is exactly 0 at noon, and that direct light cannot go negative.
+  Renders the same landscape across six days at three times of day in
+  previews/scene-days.png.
+  NOT done, on purpose: per-biome atmosphere (Bliss's PER_BIOME_ENVIRONMENT, swamp and
+  jungle fog). It needs biome_category values that current Minecraft versions may no
+  longer report, and this pack has already been bitten by shipping a gate that never
+  fires. It goes in when the category list is verified, not before.
 
 WHAT CHANGED IN 1.3
   THE COLOUR, NOT THE GEOMETRY. Bliss's own settings file opens on

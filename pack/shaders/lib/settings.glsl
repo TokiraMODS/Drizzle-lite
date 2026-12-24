@@ -30,5 +30,13 @@
 // Blues advance and reds recede as light fails. On by default in Bliss.
 #define PURKINJE
 #define PURKINJE_STRENGTH 0.75 //[0.00 0.35 0.75 1.00]
+// Bliss's habit of a different day: one hash of worldDay drives cloud cover, air
+// haze, sun temperature and night clarity together, so a damp day is cloudier AND
+// hazier AND worse for stars, instead of four independent rolls.
+#define DAY_VARIATION
+#define DAY_VARIATION_STRENGTH 0.70 //[0.00 0.35 0.70 1.00]
+// Morning mist and evening haze, by the time of day rather than the weather.
+#define TOD_MIST
+#define MIST_STRENGTH 0.60 //[0.00 0.30 0.60 0.85 1.10]
 #define SATURATION 1.12 //[0.80 0.90 1.00 1.12 1.25 1.40]
 #define EXPOSURE 1.00 //[0.70 0.85 1.00 1.15 1.30]

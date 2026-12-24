@@ -78,14 +78,74 @@ float pow512(float x) {
     return p * p * p;
 }
 
+// ---------------- Scene variation (the Bliss habit of a different day) ----
+// Bliss's most-quoted trait is that two days rarely look alike: its weather profiles
+// change cloud coverage, haze and fog per in-game day. All of that is a handful of
+// numbers driving the lighting the pack already does, so it costs a hash per vertex -
+// it is the rare Bliss behaviour that is genuinely free on an iGPU.
+//
+// Returns (cloud cover, air haze, sun temperature, night clarity), all centred on 1.0.
+// Two randoms, not four: cover, haze and clarity are all facets of one dryness value,
+// because a day that is simultaneously the cloudiest and the clearest is what you get
+// from rolling each channel separately, and it reads as a bug rather than as weather.
+// Temperature stays independent - a dry day can be either golden or cool.
+vec4 dayMood(float day) {
+    #ifdef DAY_VARIATION
+    float dry = hash11(day * 1.137 + 0.713);
+    float temp = hash11(day * 2.719 + 3.117);
+    float a = mix(0.5, dry, DAY_VARIATION_STRENGTH);
+    float b = mix(0.5, temp, DAY_VARIATION_STRENGTH);
+    // Every pair straddles 1.0, because strength 0 must put the pack back exactly
+    // where it was. The first version used (1.78, 0.44) for haze and (0.52, 1.32)
+    // for clarity, whose midpoints are 1.11 and 0.92 - so with the feature switched
+    // off the world was still 11% foggier and every night dimmer than before it
+    // existed, which is the sort of bias that survives review forever because no
+    // single frame looks wrong.
+    return vec4(mix(1.42, 0.58, a),      // cover: a dry sky holds fewer clouds
+                mix(1.56, 0.44, a),      // haze: damp air scatters, dry air does not
+                mix(1.26, 0.74, b),      // temperature, independent
+                mix(1.32, 0.68, a));     // clarity: how many stars a night shows
+    #else
+    return vec4(1.0);
+    #endif
+}
+
+// Morning mist and evening haze, from (worldTime mod 24000) / 24000: 0 dawn, 0.25
+// noon, 0.5 dusk, 0.75 midnight. Two smoothstep windows rather than the gaussian
+// exp() you normally reach for, because exp is a transcendental and this runs on
+// every pixel of the world.
+vec2 todVeil(float tod) {
+    #ifdef TOD_MIST
+    float m = smoothstep(0.006, 0.055, tod) * (1.0 - smoothstep(0.075, 0.185, tod));
+    float e = smoothstep(0.395, 0.468, tod) * (1.0 - smoothstep(0.492, 0.562, tod));
+    return vec2(m, e) * MIST_STRENGTH;
+    #else
+    return vec2(0.0);
+    #endif
+}
+
+// The veil colour for a given fog colour and time of day. Kept as a multiplier on the
+// scene's own fog colour - an absolute colour here would be wrong at night, which is
+// the mistake the water reflections made on the first attempt.
+vec3 mistTint(vec3 fogCol, vec2 veil) {
+    vec3 c = fogCol;
+    c *= mix(vec3(1.0), vec3(0.86, 0.97, 1.22), clamp(veil.x, 0.0, 1.0));   // cold, pale
+    c *= mix(vec3(1.0), vec3(1.26, 0.94, 0.66), clamp(veil.y, 0.0, 1.0));   // amber
+    return c + vec3(0.012, 0.014, 0.020) * (veil.x + veil.y * 0.6);
+}
+
 // sunUp = dot(sunDirection, upDirection)  (-1 .. 1)
-void lightColors(float sunUp, float rain, vec3 skyLin, out vec3 direct, out vec3 ambient) {
+void lightColors(float sunUp, float rain, vec3 skyLin, float warmBias, float cover,
+                 out vec3 direct, out vec3 ambient) {
     float sunAmt  = smoothstep(0.0, 0.15, sunUp);
     float moonAmt = smoothstep(0.0, 0.20, -sunUp);
     float dayAmt  = smoothstep(-0.15, 0.20, sunUp);
     float lowSun  = 1.0 - smoothstep(0.05, 0.50, sunUp);
 
     vec3 sunCol  = mix(vec3(1.0, 0.96, 0.88) * 2.0, vec3(1.0, 0.52, 0.22) * 1.5, lowSun);
+    // The per-day temperature bias. Clamped so an extreme day cannot turn the world
+    // magenta, and applied to the sun only - the ambient is already the sky's colour.
+    sunCol *= clamp(vec3(warmBias, 1.0, 2.0 - warmBias), vec3(0.82), vec3(1.22));
     vec3 moonCol = vec3(0.30, 0.40, 0.70) * 0.55;
     vec3 dir = sunCol * sunAmt + moonCol * moonAmt;
 
@@ -99,6 +159,18 @@ void lightColors(float sunUp, float rain, vec3 skyLin, out vec3 direct, out vec3
     amb = mix(amb, vec3(lum) * vec3(0.95, 1.0, 1.08), rain * 0.65);
     amb *= mix(1.0, 1.45, rain);
     dir *= mix(1.0, 0.08, rain);
+
+    // Overcast without rain: a cloudy day is the same physics turned down a notch -
+    // the sun becomes a soft fill, the ambient gains because the whole sky is a
+    // light source, and the colour flattens toward grey. Reuses the rain path rather
+    // than inventing a second one, so cloudy and rainy days agree with each other.
+    float overcast = clamp((cover - 1.0) * 0.85, 0.0, 0.55) * (1.0 - rain);
+    if (overcast > 0.002) {
+        float ol = dot(amb, vec3(0.3333));
+        amb = mix(amb, vec3(ol) * vec3(0.96, 1.0, 1.07), overcast * 0.8);
+        amb *= 1.0 + overcast * 0.34;
+        dir *= 1.0 - overcast * 0.62;
+    }
 
     direct = dir;
     ambient = amb;
@@ -148,7 +220,7 @@ void endLight(out vec3 direct, out vec3 ambient) {
 // Picks the dimension's light and returns the (world space) direction it comes
 // from. endGate comes from endDetect() and is 0.0 anywhere but the End, so the
 // overworld path is unchanged.
-void sceneLight(float endGate, float sunUp, float rain, vec3 skyLin,
+void sceneLight(float endGate, float sunUp, float rain, vec3 skyLin, float day,
                 mat3 viewToWorld, vec3 shadowDirEye,
                 out vec3 lightDir, out vec3 direct, out vec3 ambient) {
     if (endGate > 0.5) {
@@ -159,14 +231,15 @@ void sceneLight(float endGate, float sunUp, float rain, vec3 skyLin,
     // Guard the normalise: a zero vector here would poison every downstream term.
     float dl = max(length(shadowDirEye), 0.0001);
     lightDir = viewToWorld * (shadowDirEye / dl);
-    lightColors(sunUp, rain, skyLin, direct, ambient);
+    vec4 mood = dayMood(day);
+    lightColors(sunUp, rain, skyLin, mood.z, mood.x, direct, ambient);
 }
 
-float fogAmount(float dist, float farPlane, float rain, int eyeWater) {
+float fogAmount(float dist, float farPlane, float rain, int eyeWater, float hazeBias) {
     if (eyeWater == 1) return 1.0 - exp(-dist * 0.10);
     if (eyeWater == 2) return 1.0 - exp(-dist * 0.45);
     float edge = smoothstep(farPlane * 0.55, farPlane * 0.98, dist);
-    float k = 0.0008;
+    float k = 0.0008 * hazeBias;    // the day's own air, from dayMood()
     #ifdef RAIN_FOG
     k += rain * 0.010;
     #endif
