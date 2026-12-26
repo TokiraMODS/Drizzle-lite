@@ -1,5 +1,5 @@
 DRIZZLE LITE - lightweight shader pack for Minecraft Java (Iris / OptiFine)
-Version 2.0
+Version 2.1
 
 INSTALL (Iris, recommended for Intel Iris Xe)
   1. Install Fabric + Iris (https://irisshaders.dev) for your Minecraft version.
@@ -24,6 +24,68 @@ WHAT'S IN IT
   - Wet blocks (dry slowly after rain), lots of reflective puddles
   - Raindrop ripples on puddles and water
 
+WHAT CHANGED IN 2.1
+  The rain release. 2.0 made the pack cheaper; this spends part of that on the complaint
+  that survived the screenshots: the world did not look wet. Measured again, because
+  "puddles look scarce" is a claim about an image and therefore checkable.
+
+  WHY THE GROUND LOOKED DRY. The wet sheen was the Fresnel term of a *smooth* water
+  interface and nothing else: through the shader's own curve, a wet pixel 2 m from the eye
+  returned 1.2% of the sky, 4 m returned 5.1%. That number is right for a mirror-flat
+  surface and wrong for wet stone, whose film fills the pores and tilts a hundred ways per
+  pixel, so it returns a *blurred* image of the sky - the same energy spread over a wide
+  lobe rather than concentrated in the mirror direction. There is now a floor under the
+  Fresnel (0.11 at full wetness) and a sixteenth-power sun glitter across the whole film,
+  not just the pools. A wet pixel at 2 m gives back 14.3% of the sky; a pool there gives
+  22%, so pools still read as pools. previews/wet-compare.png has both.
+
+  THERE WAS NO FILM AT ALL ON VERTICAL FACES. upMask starts at N.y = 0.55, so every wall,
+  cliff face and block side stayed exactly as dry in a downpour as at noon. They get a
+  third of a flat face's wetness now (damp = 0.34 + 0.66 * upMask), which is the term that
+  darkens, sheens and rings them - and it is the difference between a build looking like a
+  build in the rain and looking like a build with a grey filter over it.
+
+  RINGS LANDED ON 46% OF THE WET WORLD. The ring field only ran where a puddle existed, so
+  most wet ground showed no sign of rain hitting it. It now runs wherever the surface is
+  wet: two layers where there is standing water, one where there is only a film. That is
+  not merely a saving (the second layer is another exp and sin, and the field went from
+  half the world to all of it) - a film stretched over stone cannot hold a small ring the
+  way a pool can, so damp ground shows fewer, wider rings, which is what it does.
+
+  POOLS MIRROR THE CLOUDS. A pool reflecting a smooth vertical gradient is a black hole:
+  twenty degrees of facet tilt moves the colour by a percent, so the pool has no way to
+  show its own shape and reads as a stain. Pools get the same cloud field the sea mirror
+  grows - same wind, same projection - from one noise tap instead of the water shader's
+  two, and only where there is a pool with sky above it to see. Multiplicative, so it stays
+  dark at night and warm at dusk, like everything else that mirrors the sky.
+
+  ALSO. Pool threshold 0.72 -> 0.69 with a wider edge ramp: at the default PUDDLE_AMOUNT
+  1.45, flat stone is 51.6% under water rather than 48.3%, and 30.7% of a walk across the
+  field lands in the soft edge instead of the 1.6% a decal line gives you. The 35% penalty
+  on biome-tinted blocks is 22%, because a swamp floor is nearly all tinted grass. Ring
+  flash is bounded by the Fresnel, so a ring crest cannot come out brighter than the sky
+  it mirrors (that was 1.7x at p99.9; it is 0.12x). Rain on open water is stronger:
+  amplitude up by a third, denser drops, the fine skin roughens, and foam rides the ring
+  fronts. The moon's glitter on a wet street is boosted 2.4x, keyed on the *colour* of the
+  light rather than its strength, because rain dims the sun by a factor of twelve and must
+  not be read as night.
+
+  COST: identical on a clear day, deliberately. 30 transcendentals and 349 ALU per
+  unconditional fragment before and after - every line of this sits behind wet > 0.01 or
+  rainStrength > 0.05. Worst case rose 98 -> 104 trans and 1074 -> 1138 ALU, which is the
+  price of a raining frame, paid out of the 26 transcendentals 2.0 took back. rippleNormal
+  was split into rippleLayer so a single layer of the field can be bought on its own.
+
+  tools/verify_wet.py is new, and build.sh runs it when numpy is present: it re-derives the
+  film term at the angles a standing player looks at the ground, prices a ring crest against
+  the sky it mirrors, checks PUDDLE_AMOUNT is still monotone and the pool edge still graded,
+  confirms the ripple refactor left the field bit-identical (max delta 0.00e+00), and writes
+  the preview above.
+
+  A CORRECTION TO THE 2.0 ENTRY. Its "unconditional" figures (42 -> 35 trans, 494 -> 415
+  ALU) were measured with a brace-nesting bug in the audit that counted some branch bodies
+  as unconditional code. The tool now strips blocks to a fixed point and the real figures
+  are the ones above. The worst-case numbers were never affected.
 WHAT CHANGED IN 2.0
   A performance release, measured. tools/cost_audit.py is new: it expands this pack's own
   functions (vnoise into its four hash12, loops by trip count, a pow() on a vec3 as three
@@ -35,12 +97,18 @@ WHAT CHANGED IN 2.0
   was *more* expensive than the pow it replaced, which is the opposite of the truth.
 
   Worst-case transcendentals per fragment, 1.5 -> 2.0:  124 -> 98   (-21%)
-  Unconditional (clear day) transcendentals:             42 -> 35   (-17%)
-  Unconditional ALU:                                    494 -> 415  (-16%)
-     water    48 -> 32 trans,   127 -> 88 alu/pixel (unconditional)
-     terrain  19 -> 12 trans
+  Worst-case ALU per fragment:                          1126 -> 1074  (-5%)
+  Unconditional (clear day) ALU:                         413 -> 349  (-15%)
+  Unconditional (clear day) transcendentals:              31 -> 30   (-3%)
+     water    48 -> 32 trans worst,   87 -> 66 alu unconditional
+     terrain  19 -> 12 trans worst
      clouds    1 -> 0 trans,   177 -> 125 alu/pixel
      night sky 21 -> 20 trans, 256 -> 246 alu
+  Read those two columns apart, they mean different weather. The unconditional path is a
+  clear day with nothing raining: it barely moved in transcendental count, because almost
+  everything removed in 2.0 was behind a gate that a clear day never enters. The worst
+  column is what a pixel costs when the effect does run - a wet slope, a lake surface, a
+  night sky - and that is where the 21% went.
 
   THE BIG ONE: the pack was converting per-frame constants on every single pixel.
   skyColor and fogColor are uniforms - identical for the whole frame - and toLinear() is a

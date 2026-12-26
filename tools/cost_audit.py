@@ -164,7 +164,19 @@ def split_main(text):
                         break
                 j += 1
             whole = text[start + 1:j]
-            steady = re.sub(r"\{(?:[^{}]|\{[^{}]*\})*\}", " { } ", whole, flags=re.S)
+            # Strip every braced body, at any depth. A single regex pass only reaches two
+            # levels, which quietly starts counting a `if (raining) { if (near) { ... } }`
+            # block as unconditional code - it showed up as a 48-ALU jump in terrain's
+            # "steady" cost the day the wetness code grew a third level of nesting. Loop
+            # to a fixed point instead, so depth cannot change the meaning of the column.
+            # \S in the pattern is load-bearing: matching an empty body would rewrite
+            # "{ }" to "{  }" forever.
+            steady = whole
+            while True:
+                gone = re.sub(r"\{[^{}]*\S[^{}]*\}", " { } ", steady, flags=re.S)
+                if gone == steady:
+                    break
+                steady = gone
             return whole, steady
         m = RE_DEF.search(text, m.end())
     return "", ""

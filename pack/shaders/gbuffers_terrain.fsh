@@ -50,6 +50,7 @@ void main() {
     float exposed = smoothstep(0.88, 0.98, lm.y);
 
     float wet = 0.0;
+    float damp = 0.0;
     float upMask = 0.0;
     float puddle = 0.0;
     float pdepth = 0.0;
@@ -64,17 +65,27 @@ void main() {
     if (wet > 0.01) {
         vec3 wp = relPos + cameraPosition;
         upMask = smoothstep(0.55, 0.92, N.y);
+        // The film, as distinct from the pools. A wall or a steep slope does get wet
+        // while it is actually raining, it just drains faster, so it gets a third of the
+        // weight a flat face gets instead of zero. There was no such term before: every
+        // pixel of the world that was not nearly horizontal stayed bone dry however
+        // hard it poured, which is most of what a player sees when looking at a build.
+        damp = wet * (0.34 + 0.66 * upMask);
 
         // Biome-tinted blocks (grass, leaves) collect water too, just less than
-        // stone and dirt. Excluding them entirely was why puddles looked scarce.
+        // stone and dirt. Excluding them entirely was why puddles looked scarce; the
+        // 35% penalty that replaced the exclusion was still too harsh on a swamp floor,
+        // which is nearly all tinted grass, so it is 22% now.
         float sat = max(max(tint.r, tint.g), tint.b) - min(min(tint.r, tint.g), tint.b);
-        float plain = (1.0 - smoothstep(0.10, 0.55, sat) * 0.35) * (1.0 - matId * 0.85);
+        float plain = (1.0 - smoothstep(0.10, 0.55, sat) * 0.22) * (1.0 - matId * 0.85);
 
         #ifdef PUDDLES
         // Broad blobs plus a higher octave so the outlines stay lumpy instead of
         // circular. Lower threshold = more puddles; PUDDLE_AMOUNT pushes it further.
+        // The threshold moved with it and the ramp widened, because a puddle with a
+        // one-code edge is a decal and one with a soft edge is water.
         vec2 pp = wp.xz * 0.26;
-        float thr = 0.72 - 0.16 * wet - 0.085 * (PUDDLE_AMOUNT - 1.0);
+        float thr = 0.69 - 0.15 * wet - 0.10 * (PUDDLE_AMOUNT - 1.0);
         // Coarse octave first, and the fine one only where it can still change the
         // answer: the second octave is worth 0.38 of the sum, so a pixel whose broad
         // shape is more than 0.38 below the puddle threshold cannot become a puddle no
@@ -82,24 +93,41 @@ void main() {
         // before spending four more hash lookups on it.
         float pc = vnoise(pp) * 0.62;
         float pn = pc + (pc + 0.38 > thr ? vnoise(pp * 3.30 + 13.0) * 0.38 : 0.0);
-        puddle = smoothstep(thr, thr + 0.075, pn) * upMask * plain;
-        pdepth = smoothstep(thr, thr + 0.26, pn) * upMask * plain;
+        puddle = smoothstep(thr, thr + 0.100, pn) * upMask * plain;
+        pdepth = smoothstep(thr, thr + 0.300, pn) * upMask * plain;
         #endif
 
-        albedo *= mix(1.0, 0.60, wet * (0.6 + 0.4 * upMask));
+        // Darkening is driven by the film, not by wetness itself, so a vertical face
+        // loses some of its colour to water as well. Flat ground ends up where it was.
+        albedo *= mix(1.0, 0.60, damp);
         albedo *= 1.0 - (0.14 + 0.30 * pdepth) * puddle;
 
         #ifdef RIPPLES
-        if (puddle > 0.02 && rainStrength > 0.05) {
+        if (rainStrength > 0.05) {
             // Wet stone carries the same ring field, so it needs the same cutoff:
             // a puddle 40 m away cannot resolve a drop ring either, and the cutoff
             // has to be in pixels for the same reason the water one is.
             float pd = length(relPos);
             float pxAng = pxAngV;
             float rvis = detailVisibility(pd, relPos.y / max(pd, 0.0001), 0.25, pxAng);
-            vec2 rn = rippleNormal(wp.xz, frameTimeCounter, rainStrength * 0.85) * rvis;
-            Nr = normalize(N + vec3(rn.x, 0.0, rn.y) * 0.9);
-            ripl = length(rn) * puddle;
+            if (rvis > 0.004) {
+                // Two layers of rings where there is standing water, one where there is
+                // only a film. That is not just the cost saving (the second layer is
+                // another exp and sin, and the field covers every wet pixel in view now
+                // rather than the 46% that happened to fall inside a puddle): a film
+                // stretched over stone cannot hold a small ring the way a pool can, so
+                // the damp ground *should* show fewer, wider rings.
+                if (puddle > 0.02) {
+                    vec2 rn = rippleNormal(wp.xz, frameTimeCounter, rainStrength * 0.85) * rvis;
+                    Nr = normalize(N + vec3(rn.x, 0.0, rn.y) * 0.9);
+                    ripl = length(rn) * puddle;
+                } else {
+                    vec2 rn = rippleLayer(wp.xz * 1.2, frameTimeCounter, rainStrength * 0.7)
+                              * rvis * 0.6;
+                    Nr = normalize(N + vec3(rn.x, 0.0, rn.y) * (0.26 + 0.50 * damp));
+                    ripl = length(rn) * damp;
+                }
+            }
         }
         #endif
     }
@@ -146,12 +174,60 @@ void main() {
         float fres = 0.02 + 0.98 * u2 * u2 * u;          // u^5, cheaper than pow()
         vec3 R = reflect(V, Nr);
         vec3 refl = skyReflect(R.y, horLin, skyLin) * 1.6 * exposed;
-        float amt = puddle * (0.20 + 0.80 * fres) * (0.75 + 0.25 * pdepth)
-                  + wet * upMask * fres * 0.45;
+        float rSun = max(dot(R, lightDirW), 0.0);
+
+        #ifdef PUDDLES
+        // A pool mirroring a smooth vertical gradient is a black hole: twenty degrees
+        // of facet tilt changes the colour by a percent, so the pool has no way to show
+        // its own shape and reads as a stain. Clouds are the high-contrast thing in the
+        // sky, so pools are given the same field the sea mirror grows - same wind, same
+        // projection - from one noise tap instead of the water shader's two, and only
+        // where there is a pool and a sky above it to see. Multiplicative, so it stays
+        // dark at night and warm at dusk like everything else that mirrors the sky.
+        if (puddle > 0.02 && R.y > 0.02) {
+            vec2 cld = (R.xz / max(R.y, 0.25)) * 70.0
+                     + vec2(frameTimeCounter * 0.55, frameTimeCounter * 0.19);
+            float cm = vnoise(cld * 0.0130);
+            float cover = mix(smoothstep(0.48, 0.72, cm), 1.0, rainStrength);
+            vec3 cldCol = refl * mix(vec3(0.36, 0.38, 0.46), vec3(1.32, 1.30, 1.26),
+                                     clamp(0.32 + 0.68 * rSun, 0.0, 1.0));
+            refl = mix(refl, cldCol, cover * 0.80);
+        }
+        #endif
+
+        // A smooth water interface really does return about two percent of the sky at
+        // normal incidence, and that is exactly what the old term paid out: 1.2% of the
+        // sky at 2 m, 5.1% at 4 m, which is nothing, which is why the ground looked dry
+        // right where the player was standing and wet only on the far bank. Damp stone
+        // is not a smooth interface - the film fills the pores and the surface tilts a
+        // hundred ways at once, so the pixel returns a *blurred* image of the sky: the
+        // same energy spread over a wide lobe. Modelled as a floor under the Fresnel,
+        // 0.11 at full wetness, roughly what a lobe a few degrees wide integrates to.
+        // Pools keep the honest curve, because a pool is a smooth interface.
+        float film = max(fres, 0.11 * damp);
+        float amt = puddle * (0.22 + 0.78 * fres) * (0.75 + 0.25 * pdepth)
+                  + damp * film * 1.30;
         col = mix(col, refl, clamp(amt, 0.0, 1.0));
-        float glint = pow256(max(dot(R, lightDirW), 0.0));
-        col += directCol * glint * puddle * (0.3 + fres) * 3.0;
-        col += refl * ripl * 0.5;
+
+        // Glitter. pow256 for the pools: tight, hot, sits on the ripple crests. A
+        // sixteenth power for the film: the wide band of light a damp path throws toward
+        // the sun, which is the single cue that says wet from across a room. Moonlight is
+        // an order of magnitude dimmer than sunlight and a wet night street is the
+        // situation where the glint matters most, so it gets some of that back - keyed on
+        // the colour of the light rather than its strength, because rain dims the sun by
+        // the same factor and must not be read as night.
+        float s2 = rSun * rSun;
+        float s16 = s2 * s2 * s2 * s2;
+        float nightG = mix(1.0, 2.4, clamp((directCol.b - directCol.r) * 4.5, 0.0, 1.0));
+        col += directCol * nightG * (pow256(rSun) * puddle * (0.3 + fres) * 3.0
+                                   + s16 * damp * 0.55);
+        // The ring fronts. A ring is a facet tilt, so what it can add is bounded by how
+        // mirror-like the pixel already is - a crest at normal incidence on a film changes
+        // almost nothing, a crest at a grazing angle flashes. Without the fres factor this
+        // term could put a pool's ring crest above the brightness of the sky it is
+        // mirroring (measured: p99.9 reached 1.7x), which reads as white polka dots on the
+        // ground instead of rain.
+        col += refl * ripl * (0.40 + 0.60 * rainStrength) * (0.35 + 0.65 * fres);
     }
     #endif
 

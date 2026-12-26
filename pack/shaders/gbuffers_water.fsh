@@ -121,10 +121,13 @@ void main() {
             // length; a second direction per axis was 0.65-weight detail on the
             // smallest, least readable wave in the pack, and each cos() is a
             // quarter-rate instruction on Xe.
+            // Rain roughens the skin of the water as well as ringing it: drops landing
+            // keep the near surface alive, and this band is the one the eye is actually
+            // resolving at that distance. One multiply, no new taps.
             g += vec2(
                 cos(uv.x * 7.40 - uv.y * 2.10 + t * 4.10),
                 cos(uv.y * 7.10 + uv.x * 1.90 - t * 3.90)
-            ) * 0.055 * w * lodF * (0.35 + 0.65 * capAmp);
+            ) * 0.055 * w * lodF * (0.35 + 0.65 * capAmp) * (1.0 + 0.90 * rainStrength);
         }
 
         // Irregularity. Without this the sum of cosines tiles like a texture;
@@ -145,6 +148,10 @@ void main() {
 
         #ifdef RIPPLES
         if (rainStrength > 0.05 && exposed > 0.01) {
+            // (amplitude and density are scaled by rainStrength below: at the 1.5
+            // settings a full downpour left the rings no stronger than a light
+            // drizzle, which is why rain on water read as a faint pattern rather
+            // than as weather.)
             // The rings die out over the range where they stop being resolvable.
             // They were full strength to the horizon, which is what turned the sea
             // into a wire mesh; the swell and chop already faded, this was the one
@@ -153,8 +160,8 @@ void main() {
             // centre spacing is what reads as "rain" and the carrier is what aliases.
             float vis = detailVisibility(dist, V.y, 0.25, pxAng);
             if (vis > 0.004) {
-                vec2 rn = rippleNormal(uv, t, rainStrength * 0.85);
-                g += rn * 0.75 * exposed * vis;
+                vec2 rn = rippleNormal(uv, t, min(1.0, rainStrength * 0.95));
+                g += rn * (0.75 + 0.55 * rainStrength) * exposed * vis;
             }
         }
         #endif
@@ -311,8 +318,12 @@ void main() {
 
         // Foam along the steepest wave faces: cheap, and it is what makes the
         // surface look like moving liquid rather than a painted ripple map.
-        col += vec3(0.72, 0.86, 0.90) * smoothstep(0.20, 0.42, slope) * 0.15
-             * (1.0 - fres * 0.6);
+        // The foam along a wave face. During a downpour the whole surface is steepest
+        // at the ring fronts, so this is what a rain-slammed river looks like from a
+        // bank - white specks rather than a dim grey mirror. Tied to rainStrength
+        // because at 0.15 it was only ever a shading accent.
+        col += vec3(0.72, 0.86, 0.90) * smoothstep(0.20, 0.42, slope)
+             * (0.15 + 0.28 * rainStrength) * (1.0 - fres * 0.6);
 
         // Not 0.34 at the near end. Water that pale over a sandy bed reads as
         // milk, and milk does not move; the surface detail is only legible if

@@ -21,10 +21,10 @@ PY="${PYTHON:-python3}"
 # They need numpy, so they run when PYTHON points somewhere that has it and say so when
 # it does not - a skipped check must never look like a passed one.
 if "$PY" -c "import numpy" >/dev/null 2>&1; then
-  for t in verify_agx verify_sky verify_scene verify_dither; do
+  for t in verify_agx verify_sky verify_scene verify_dither verify_wet; do
     "$PY" "tools/$t.py" >/dev/null || { echo "error: tools/$t.py failed"; exit 1; }
   done
-  echo "verified: agx, sky, scene, dither"
+  echo "verified: agx, sky, scene, dither, wet"
 else
   echo "NOTE  $PY has no numpy - numeric verifiers skipped"
 fi

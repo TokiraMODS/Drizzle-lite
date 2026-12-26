@@ -13,9 +13,15 @@ pack/                  the shader pack itself; zipped verbatim into a release
 Drizzle-Lite-vX.Y.zip  built packs - these are what goes into .minecraft/shaderpacks/
 build.sh               checks the pack, then builds the zip
 tools/check_glsl.py      offline validation (includes, options, menu, compiles)
+tools/cost_audit.py      prices every program per pixel: trans / ALU / texture fetches
+tools/verify_agx.py      the tone curve against its reference, as an image and as numbers
+tools/verify_sky.py      moon phases and rainbow geometry, numerically
+tools/verify_scene.py    option identities - what a switched-off effect must not do
+tools/verify_dither.py   dither and gamma error budgets (+ previews/dither-compare.png)
+tools/verify_wet.py      wet film, ring coverage, pool coverage (+ previews/wet-compare.png)
 tools/preview_aurora.py  renders the End sky, so the aurora can be tuned without the game
 tools/preview_godrays.py runs the final pass over a synthetic frame (clear / misty / rain)
-previews/                committed output of those two tools
+previews/                committed output of those tools
 ```
 
 `pack/` is the source of truth. The committed zips are build output; do not edit
@@ -28,6 +34,8 @@ them, edit `pack/` and run `./build.sh <version>`.
 python3 tools/cost_audit.py         # per-pixel trans / ALU / fetch cost of every program
 python3 tools/check_glsl.py         # structural checks (+ compiles if glslang is found)
 python3 tools/verify_dither.py      # dither and gamma error budgets (+ previews/dither-compare.png)
+python3 tools/verify_wet.py         # wet film, ring coverage, pool coverage (+ previews/wet-compare.png)
+python3 tools/measure_wet.py        # the scratch measurements behind the wetness pass
 python3 tools/preview_aurora.py /tmp/sky      # PNGs of the End sky (needs numpy + pillow)
 python3 tools/preview_godrays.py /tmp/rays    # PNGs + blown-pixel stats for the godrays
 ```
@@ -78,13 +86,26 @@ Point it at a binary with `--glslang` / `GLSLANG=...`.
 
 - `v1.0` - initial pack: forward lighting, rain, wet ground, puddles, ripples,
   lens raindrops.
+- `v2.1` - the rain release, measured the same way. The wet sheen had been the Fresnel of a
+  *smooth* water interface and nothing else: 1.2% of the sky back at 2 m, 5.1% at 4 m, which
+  is right for a mirror and wrong for wet stone. There is a film term now (a floor under the
+  Fresnel plus a wide sun glitter), so the same pixel returns 14.3%. `upMask` began at
+  N.y = 0.55, so vertical faces had no wetness at all in any weather; they get a third of a
+  flat face's now. The rain ring field only ran inside puddles, covering 46% of the wet
+  world - it runs wherever the surface is wet, two layers in standing water and one on a
+  film, which is also what each of those surfaces can physically hold. Pools mirror the
+  cloud field instead of a smooth gradient, because a pool that cannot show its own shape is
+  a stain. Clear-day cost is unchanged to the statement (30 trans / 349 ALU per unconditional
+  fragment); the worst case went up by 6 transcendentals and 64 ALU, which is what a raining
+  frame costs and is paid for out of 2.0's savings. `tools/verify_wet.py` checks all of it and
+  writes `previews/wet-compare.png`.
 - `v2.0` - measured performance: a new `tools/cost_audit.py` expands the pack's own noise and
   colour functions and prices every program per pixel, and the numbers it produced were then
   removed. Per-frame constants (`skyColor`, `fogColor`) stopped being `pow()`-converted on
   every pixel; the albedo decode became a fitted `c*c*sqrt(sqrt(c))` curve at 0.67 of a code
   of error; faded wave bands stopped computing noise they cannot show; clouds dropped an
   octave nobody could resolve at the distance it was sampled. Worst-case transcendentals per
-  fragment 124 to 98, clear-day ALU 494 to 415. Plus two quality changes paid for by that:
+  fragment 124 to 98, clear-day ALU 413 to 349. Plus two quality changes paid for by that:
   an 8x8 ordered dither (48.4% of a night-sky gradient sits in single-code plateaus without
   it, 0.0% with it) and a night dome that loses its biome pigment as it loses its light.
   `bloom` was *not* cut to four taps - that was measured too, and it is a different effect

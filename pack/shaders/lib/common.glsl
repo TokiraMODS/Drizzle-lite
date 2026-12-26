@@ -325,23 +325,28 @@ float pixelAngle(float viewHeight, float projInvYY) {
     return 2.0 * projInvYY / max(viewHeight, 1.0);
 }
 
-// Expanding raindrop rings. Returns a horizontal normal offset (xz).
+// One cell of the expanding-ring field: the drop centre, its own phase and speed, and
+// the ring travelling outward. Two transcendentals (exp, sin) - which is why the damp
+// ground outside a pool asks for one layer of this rather than the whole field, and why
+// the layers are a function of their own instead of a branch inside one.
+vec2 rippleLayer(vec2 q, float t, float density) {
+    vec2 id = floor(q);
+    vec2 f = fract(q) - 0.5;
+    vec2 h = hash22(id);
+    float on = step(hash12(id + 7.7), density);
+    float phase = fract(t * (0.8 + h.x * 0.5) + h.y);
+    vec2 d = f - (h - 0.5) * 0.45;
+    float r = length(d) + 0.0001;
+    float w = r - phase * 0.40;
+    float fade = (1.0 - phase) * (1.0 - phase);
+    float env = exp(-w * w * 300.0) * fade * on;
+    return (d / r) * sin(w * 46.0) * env;
+}
+
+// Expanding raindrop rings. Returns a horizontal normal offset (xz). Two scales of drop:
+// ~0.83 m apart and ~0.48 m apart, the second one being what makes the field look like
+// weather instead of a lattice.
 vec2 rippleNormal(vec2 p, float t, float density) {
-    vec2 n = vec2(0.0);
-    for (int i = 0; i < 2; i++) {
-        float fi = float(i);
-        vec2 q = p * (1.2 + fi * 0.9) + fi * 31.7;
-        vec2 id = floor(q);
-        vec2 f = fract(q) - 0.5;
-        vec2 h = hash22(id);
-        float on = step(hash12(id + 7.7), density);
-        float phase = fract(t * (0.8 + h.x * 0.5) + h.y);
-        vec2 d = f - (h - 0.5) * 0.45;
-        float r = length(d) + 0.0001;
-        float w = r - phase * 0.40;
-        float fade = (1.0 - phase) * (1.0 - phase);
-        float env = exp(-w * w * 300.0) * fade * on;
-        n += (d / r) * sin(w * 46.0) * env;
-    }
-    return n * 0.6;
+    return (rippleLayer(p * 1.2, t, density)
+          + rippleLayer(p * 2.1 + 31.7, t, density)) * 0.6;
 }
