@@ -1,5 +1,5 @@
 DRIZZLE LITE - lightweight shader pack for Minecraft Java (Iris / OptiFine)
-Version 1.4
+Version 1.5
 
 INSTALL (Iris, recommended for Intel Iris Xe)
   1. Install Fabric + Iris (https://irisshaders.dev) for your Minecraft version.
@@ -10,17 +10,88 @@ WHAT'S IN IT
   - Forward lighting with warm sunsets, cool moonlight, coloured block light
   - Soft ACES tone mapping, light saturation + vignette
   - Gradient sky with a wide sun glow, twinkling stars, fog that thickens in rain
-  - God rays from the sun (no shadow map, no extra passes)
+  - God rays from the sun by day and the moon by night (no shadow map, no
+    extra passes)
   - THE END: a tilted ring of luminous gas wrapped around the sky, spiral
     filaments, jets along its axis, nebula and its own light (see "End sky" below)
   - AURORAS: green to violet curtains across a clear overworld night sky
-  - Clouds: wind-driven, broken-up edges, lit against the sun with a warm lining
-  - Water: three wave bands, sky + cloud reflection, subsurface glow, sun
+  - Clouds: wind-driven, broken-up edges, lit by the sun with a warm lining by
+    day and by the moon at night
+  - Water: four wave bands, sky + cloud reflection, subsurface glow, sun
     glitter, caustic web in the shallows, teal absorption with distance
   - Waving grass / flowers / crops / leaves (stronger wind in rain)
   - RAIN: slanted thin streaks, overcast lighting, rain mist, darker clouds
   - Wet blocks (dry slowly after rain), lots of reflective puddles
   - Raindrop ripples on puddles and water
+
+WHAT CHANGED IN 1.5
+  First release fixed against a real in-world screenshot instead of against my own
+  renders, and it found four bugs that every preview of mine had been hiding.
+
+  FIXED: the sea was a wire mesh. The rain-ripple field is a sin() with a 14 cm period
+  inside a 13 cm envelope, and nothing about it was fading with distance - swell, chop
+  and caps all faded, this one band did not. Past about 20 m the projected period falls
+  below one pixel, and a sine that undersamples does not blur, it aliases: the whole
+  ocean turned into a net of moire rings out to the horizon. Measured on the screenshot:
+  1.0 px median spacing between extrema across the water, peak-peak 0.34-0.49.
+  The cutoff is now in PIXELS rather than in metres, from lib/common.glsl's new
+  detailVisibility(): a band survives while its period spans at least ~3-12 pixels,
+  given the distance, how obliquely the eye meets the surface, the window height and
+  the vertical field of view. So it is correct at 720p and 4K, at any render distance,
+  any FOV, and at a reduced render scale - which a distance-based fade cannot be.
+
+  FIXED: camera-centred contour rings on the water. The wave field used to sample its
+  coordinate stretched by a distance-dependent factor - finer detail near the eye,
+  coarser far away. That reads as a sensible LOD but it is not one: a sum of cosines is
+  not phase-continuous under a spatially varying warp, so every crest bends into an arc
+  around the camera and the rings slide as the player moves. That is the other half of
+  the mesh in the screenshot. The bands now each keep ONE fixed world period and are
+  dropped by pixel size instead of warped, and a fourth band (~0.85 m) was added to keep
+  the near shore from reading as polished glass, which was the thing the warp was
+  invented to fix. Caustics and the glitter breakup were re-tuned to the un-warped
+  coordinate so their apparent scale at your feet is unchanged.
+  Cost: four smoothsteps per water pixel (~20 ALU), no taps, no buffers, no passes.
+
+  FIXED: no clouds at night. The cloud layer's night lighting was the daytime colour
+  scaled by 0.18 - and the clear night sky in this pack sits around 0.02-0.08, so the
+  layer landed exactly at sky level and read as nothing. Night cloud is now lit by the
+  moon: it sits slightly above the sky, it is blue-white instead of warm-grey, it is
+  brightest where it is thickest, and it brightens toward the moon so the layer is
+  anchored to something instead of floating. A new moon still shows a faint layer; a
+  moonless horizon does not. (Reminder: the layer is drawn by the cloud pass, so it
+  needs Minecraft's Clouds setting on - Fast is enough. A shader pack cannot draw the
+  vanilla cloud plate if the game never issues that draw call.)
+
+  FIXED: no god rays except at clear noon. Rays were gated on the sun being up and on
+  the pixel being brighter than an absolute luma of 0.58, so a night frame, a rainy frame,
+  or any frame with a dim moon could not produce a single ray. Now:
+  - The source is whichever body is actually up. Moonlight through trees is the most
+    dramatic shaft in a night scene, and the pack was refusing to draw it.
+  - The ray signal is the *gradient along the march line* instead of a brightness level,
+    measured as a fraction of the source's own tap. That is the only formulation that can
+    serve both a sun (luma ~1.0 against a sky of 0.8) and a moon (luma ~0.4 against a sky
+    of 0.03): the amount that has to change by differs twenty-fold between the two, so any
+    fixed threshold was bound to work for one and be dead for the other. A flat bright
+    hazy sky now contributes exactly nothing, which is also what stopped the wash.
+  - The shaft profile is cubed. The old fan never dropped below ~0.19 of its own peak, so
+    the dark half of every shaft was nearly as bright as the lit half and the result read
+    as a haze laid over the sky rather than as beams. One multiply, and they are beams.
+  - Rain damps the rays instead of deleting them, and night rays are cool white at
+    compensating strength (the grade's toe crushes a 0.05 brightening on a 0.03 sky).
+  - If the body is hidden by a hill, the source tap is dark and there are no rays - rays
+    from nothing was the other way this could have failed, and it is checked.
+  Cost: five taps on a frame with a body in frame, one on a frame without. Still no
+  composite pass, no shadow map and no depth read.
+  tools/preview_godrays.py was updated with it and given night cases plus an OLD_RAY=1
+  switch that runs the previous algorithm on the same synthetic frames, so the change is a
+  measurement and not an anecdote: coverage of visible shafts went from 19.4%/4.6% strong
+  and 0.0% blown (clear day) to 37.1%/11.7%/0.1%, and from *nothing at all* to
+  15.3%/1.2%/0.0% on a full-moon night. Renders are in previews/godrays_*.png.
+
+  Also: the tooling that ships this pack is now part of the pack's own guarantees -
+  tools/check_glsl.py compiles all 16 programs twice, once with every option on and
+  once with every option off, so a feature cannot ship broken in the state most people
+  will run it in.
 
 WHAT CHANGED IN 1.4
   SCENE VARIATION - the Bliss habit of a different day, for a hash per vertex.
@@ -210,7 +281,9 @@ WHAT CHANGED IN 1.1
 
 TIPS FOR INTEL IRIS XE
   - Use dual-channel RAM if you can (biggest iGPU win)
-  - Render distance 8-10, Graphics: Fast, Clouds: Fast
+  - Render distance 8-10, Graphics: Fast, Clouds: Fast (or Fancy).
+    Clouds: OFF does turn the cloud pass off, and with it every cloud this
+    pack draws - the layer, its night lighting, and the weather deck.
   - If you still need more FPS: turn off God Rays first (it is the only part of
     the final pass that samples more than once), then Puddles and Night Auroras,
     then lower the render distance.

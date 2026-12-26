@@ -24,7 +24,8 @@ uniform int worldDay;
 uniform int worldTime;
 uniform float frameTimeCounter;
 uniform int isEyeInWater;
-
+uniform float viewHeight;
+uniform mat4 gbufferProjectionInverse;
 
 varying vec2 texcoord;
 varying vec2 lmcoord;
@@ -60,31 +61,30 @@ void main() {
         vec2 uv = wp.xz;
         float t = frameTimeCounter;
 
-        // ---- surface: three bands of waves, each with its own reach -------
-        //   swell  ~25-50 m   -> tilts the mirror, and never fades with distance
-        //   chop   ~2.5-10 m  -> the band you actually read as water from a
-        //                       bank, still alive out to ~55 m
-        //   cap    ~0.5-2 m   -> close up only; this is what the sparkle, the
-        //                       glitter and the crest foam ride on
-        // The version before this one was a single scale that faded to perfectly
-        // smooth by 24 m, so anything past the first few metres was a mirror on a
-        // sheet of glass - and glass is exactly what it looked like.
+        // ---- surface: four fixed bands, each alive only where it resolves --------
+        //   swell  ~25-50 m  -> tilts the mirror; too big to ever run out of pixels
+        //   chop   ~5-10 m   -> the band you read as water from a bank
+        //   cap    ~2 m      -> the sparkle, the glitter and the crest foam ride on it
+        //   fine   ~0.85 m   -> the new band: what the surface looks like at your feet
+        //
+        // The previous version stretched the sample coordinate by a distance-dependent
+        // factor instead (finer near the eye, coarser far away). That has a cost nobody
+        // priced: a sum of cosines is not phase-continuous under a spatially varying
+        // warp, so every crest bends into an arc around the camera and the whole sea
+        // becomes contour rings centred on the player, which slide as the player moves.
+        // That is exactly what the user's screenshot showed. Real LOD does not warp
+        // space, it drops octaves - so each band keeps one fixed world period and fades
+        // out through detailVisibility() once that period stops spanning pixels. The
+        // trade is four smoothsteps (~20 ALU, no taps) for a field that is stationary in
+        // the world and correct at any resolution, render scale or FOV.
         float chopAmp = 1.0 - smoothstep(10.0, 55.0, dist);
         float capAmp = 1.0 - smoothstep(3.0, 16.0, dist);
+        float pxAng = pixelAngle(viewHeight, gbufferProjectionInverse[1][1]);
+        float lodB = detailVisibility(dist, V.y, 5.50, pxAng);
+        float lodC = detailVisibility(dist, V.y, 2.10, pxAng);
+        float lodF = detailVisibility(dist, V.y, 0.85, pxAng);
         float chop = 1.0 + rainStrength * 1.3;
         float w = WAVE_STRENGTH * chop;
-
-        // Distance-dependent frequency. This is the part that was missing: at
-        // three metres a screen pixel is a centimetre of water, so a field whose
-        // finest wave is a third of a metre puts one wave across sixty pixels and
-        // the surface reads as slow oil instead of water. The coordinate is
-        // stretched near the eye, so the caps are actually resolvable. The
-        // amplitudes are independent of that: each term here *is* the slope of the
-        // surface (the cosine of a height field's derivative), so stretching the
-        // coordinate makes the facets smaller without making them steeper, which is
-        // exactly the behaviour small ripples have.
-        float dsc = 1.0 + 2.20 * capAmp + 0.85 * chopAmp;
-        vec2 quv = uv * dsc;
 
         vec2 g = vec2(
             cos(uv.x * 0.13 + uv.y * 0.05 + t * 0.30)
@@ -93,29 +93,55 @@ void main() {
           + cos(uv.x * 0.11 + uv.y * 0.09 + t * 0.21) * 0.80
         ) * 0.125 * w;
 
-        g += vec2(
-            cos(quv.x * 0.62 + quv.y * 0.24 - t * 0.85)
-          + cos(quv.x * 1.15 - quv.y * 0.55 + t * 1.45) * 0.70,
-            cos(quv.y * 0.70 - quv.x * 0.30 + t * 0.90)
-          + cos(quv.y * 1.25 + quv.x * 0.45 - t * 1.30) * 0.70
-        ) * 0.165 * w * chopAmp;
+        if (lodB > 0.004) {
+            g += vec2(
+                cos(uv.x * 0.62 + uv.y * 0.24 - t * 0.85)
+              + cos(uv.x * 1.15 - uv.y * 0.55 + t * 1.45) * 0.70,
+                cos(uv.y * 0.70 - uv.x * 0.30 + t * 0.90)
+              + cos(uv.y * 1.25 + uv.x * 0.45 - t * 1.30) * 0.70
+            ) * 0.165 * w * lodB;
+        }
 
-        g += vec2(
-            cos(quv.x * 2.90 + quv.y * 1.60 + t * 2.30),
-            cos(quv.y * 3.10 - quv.x * 1.40 - t * 2.05)
-        ) * 0.115 * w * capAmp;
+        if (lodC > 0.004) {
+            g += vec2(
+                cos(uv.x * 2.90 + uv.y * 1.60 + t * 2.30),
+                cos(uv.y * 3.10 - uv.x * 1.40 - t * 2.05)
+            ) * 0.115 * w * lodC;
+        }
+
+        // The fine band is deliberately the gentlest: it exists so a shoreline 2 m away
+        // has texture instead of reading as polished glass, not so the lake looks like a
+        // washing machine. Its amplitude also carries the cap fade, because a wave this
+        // short only ever belongs in the near field anyway.
+        if (lodF > 0.004) {
+            g += vec2(
+                cos(uv.x * 7.40 - uv.y * 2.10 + t * 4.10)
+              + cos(uv.x * 2.30 + uv.y * 6.90 - t * 3.60) * 0.65,
+                cos(uv.y * 7.10 + uv.x * 1.90 - t * 3.90)
+              + cos(uv.y * 2.60 - uv.x * 6.40 + t * 4.40) * 0.65
+            ) * 0.055 * w * lodF * (0.35 + 0.65 * capAmp);
+        }
 
         // Irregularity. Without this the sum of cosines tiles like a texture;
         // two taps of value noise at two offsets steer both axes independently.
-        vec2 nq = quv * 0.45;
+        vec2 nq = uv * 1.10;
         vec2 dn = vec2(vnoise(nq + vec2(t * 0.26, -t * 0.15)),
                        vnoise(nq + vec2(-t * 0.20, t * 0.30) + 17.0)) - 0.5;
-        g += dn * (0.150 * chopAmp + 0.190 * capAmp) * w;
+        g += dn * (0.150 * lodB + 0.190 * lodC) * w;
 
         #ifdef RIPPLES
         if (rainStrength > 0.05 && exposed > 0.01) {
-            vec2 rn = rippleNormal(uv, t, rainStrength * 0.85);
-            g += rn * 0.75 * exposed;
+            // The rings die out over the range where they stop being resolvable.
+            // They were full strength to the horizon, which is what turned the sea
+            // into a wire mesh; the swell and chop already faded, this was the one
+            // band that did not. 0.25 m sits between the 14 cm carrier inside
+            // rippleNormal and the ~0.5 m spacing between drop centres, because the
+            // centre spacing is what reads as "rain" and the carrier is what aliases.
+            float vis = detailVisibility(dist, V.y, 0.25, pxAng);
+            if (vis > 0.004) {
+                vec2 rn = rippleNormal(uv, t, rainStrength * 0.85);
+                g += rn * 0.75 * exposed * vis;
+            }
         }
         #endif
 
@@ -156,7 +182,7 @@ void main() {
             float s4 = s2 * s2;
             float s8 = s4 * s4;
             float s16 = s8 * s8;
-            float shimmer = 0.45 + 0.90 * vnoise(quv * 1.20 + vec2(t * 0.85, -t * 0.62));
+            float shimmer = 0.45 + 0.90 * vnoise(uv * 3.60 + vec2(t * 0.85, -t * 0.62));
             // The sky being mirrored is not uniform: it is far brighter around
             // the sun than away from it. Scaling the mirror by that difference is
             // what turns each facet tilt into a visible light/dark change - the
@@ -242,8 +268,9 @@ void main() {
         // Where two wave grids cancel is where the light focuses, so the web is
         // the zero set of their sum - not the peak, which is what I had, and
         // which pow256 then strangled into invisibility.
-        float cw = cos((quv.x + quv.y * 0.60) * 1.45 + t * 1.90)
-                 + cos((quv.x * 0.70 - quv.y) * 1.75 - t * 2.30);
+        float lodK = detailVisibility(dist, V.y, 1.05, pxAng);
+        float cw = cos((uv.x + uv.y * 0.60) * 5.80 + t * 1.90) * lodK
+                 + cos((uv.x * 0.70 - uv.y) * 7.00 - t * 2.30) * lodK;
         float cv = clamp(1.0 - abs(cw) * 0.52 - 0.75 * length(dn), 0.0, 1.0);
         float c2 = cv * cv;
         float caust = c2 * c2 * cv;

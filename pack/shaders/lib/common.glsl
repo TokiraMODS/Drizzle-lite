@@ -264,6 +264,36 @@ vec3 skyReflectEnd(float y) {
     return c;
 }
 
+// How much of a fine procedural surface field should still be drawn, given how far
+// away it is, how obliquely the eye meets it, and how big a pixel is on this screen.
+//
+// A sine that falls below about one pixel per cycle does not blur - it aliases. That
+// is what the rain ripples were doing on the open ocean: rippleNormal() carries a
+// sin(w * 46) ring inside a 13 cm envelope, so the finest structure in the field is
+// ~14 cm, and past a few metres every pixel sampled a different part of a cycle. The
+// sea turned into a net of moire rings out to the horizon - the user's screenshot
+// measured a 1.0 px median extremum spacing across the whole water surface, which is
+// aliasing, not waves.
+//
+// The cutoff therefore has to be in *pixels*, because it has to survive a change of
+// resolution, of render scale, and of FOV. A grazing view also compresses every metre
+// on the water into a fraction of a pixel, which is why the rings reached the horizon
+// and not just 20 m; that is the abs(viewUp) term.
+//
+// Faded rather than cut: smoothstep(3, 12) leaves the field unresolvable-but-gone well
+// before Nyquist, because a normal field that is merely *at* Nyquist still crawls and
+// flickers as you move, and rain rings are meant to be a near-field detail anyway.
+float detailVisibility(float dist, float viewUp, float period, float pxAng) {
+    float px = period * abs(viewUp) / max(dist * pxAng, 1e-6);
+    return smoothstep(3.0, 12.0, px);
+}
+
+// Radians per pixel, vertically, from things every program already has: the window
+// height and the vertical term of the inverse projection (= tan(fovY/2)).
+float pixelAngle(float viewHeight, float projInvYY) {
+    return 2.0 * projInvYY / max(viewHeight, 1.0);
+}
+
 // Expanding raindrop rings. Returns a horizontal normal offset (xz).
 vec2 rippleNormal(vec2 p, float t, float density) {
     vec2 n = vec2(0.0);

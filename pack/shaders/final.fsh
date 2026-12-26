@@ -5,10 +5,12 @@
 // plus the one effect that needs the whole screen: crepuscular godrays.
 //
 // Still no composite pass, no shadow map and no depth read: the rays are built
-// from the finished image by marching a handful of taps back towards the sun.
-// Everything ray-related sits behind `if`, and those conditions are uniform
-// (sun in frame, not raining), so on a night or rainy frame this file is exactly
-// one texture fetch and some ALU.
+// from the finished image by marching a handful of taps back towards whatever
+// celestial body is up (sun by day, moon by night).
+// Everything ray-related sits behind `if`, and the conditions are uniform - body in
+// frame, and bright enough in the buffer to fan out from - so a frame with neither
+// sun nor moon on screen costs exactly one texture fetch and some ALU here. A frame
+// that does have one costs five more.
 
 #include "/lib/settings.glsl"
 #include "/lib/agx.glsl"
@@ -19,6 +21,7 @@ uniform float wetness;
 uniform float frameTimeCounter;
 uniform mat4 gbufferProjection;
 uniform vec3 sunPosition;
+uniform vec3 moonPosition;   // view space, same convention as sunPosition
 uniform float viewWidth;
 uniform float viewHeight;
 
@@ -46,53 +49,91 @@ void main() {
     // rays pivot around the wrong point and slide across the screen as you turned.
     vec3 sunView = normalize(sunPosition);
 
-    // Rays only make sense with the sun in the upper part of the frame, and they
-    // need the sky to be clear: wet, misty air scatters the whole sun into a sheet
-    // and that reads as a blob rather than rays.
+    // The source is whichever body is actually up. Gating on the sun alone meant a night
+    // frame could not have rays at all - and moonlight through trees is the single most
+    // dramatic shaft in a night scene, which is what "no godrays like bliss" was about.
+    float sunIsUp = step(0.0, sunView.y);
+    vec3 starView = sunIsUp > 0.5 ? sunView : normalize(moonPosition);
+    float nightSrc = 1.0 - sunIsUp;
+
+    // Rain used to cancel the rays outright. It should damp them, not delete them: wet air
+    // scatters the disc into a sheet, but a break in the weather still throws a beam.
     float clear = 1.0 - max(rainStrength, wetness * 0.7);
-    float inFrame = smoothstep(-0.10, 0.30, sunView.y);
+    float damp = 0.45 + 0.55 * clear;
+    float inFrame = smoothstep(-0.10, 0.30, starView.y);
 
-    if (inFrame * clear > 0.01) {
-        vec4 clip = gbufferProjection * vec4(sunView, 1.0);
-        vec2 sunUv = clip.w > 0.0001 ? (clip.xy / clip.w) * 0.5 + 0.5 : vec2(-9.0);
+    if (inFrame * damp > 0.01) {
+        vec4 clip = gbufferProjection * vec4(starView, 1.0);
+        vec2 starUv = clip.w > 0.0001 ? (clip.xy / clip.w) * 0.5 + 0.5 : vec2(-9.0);
 
-        vec2 delta = texcoord - sunUv;
-        float dist = length(delta);
+        // One tap on the source. This replaces the old absolute luma threshold (0.58),
+        // which nothing at night could ever reach, with a scale: everything is measured as
+        // a fraction of the body the shafts fan out from, so one set of numbers serves a
+        // noon sun, a harvest moon and a crescent behind thin cloud. If the body is hidden
+        // it is dark, srcL is low, and there are correctly no rays instead of rays from
+        // nothing.
+        vec3 src = texture2D(colortex0, clamp(starUv, vec2(0.001), vec2(0.999))).rgb;
+        float srcL = dot(src, LUMA);
 
-        if (dist > 0.0008 && dist < 0.85) {
-            // March back towards the sun. The threshold is deliberately high: only
-            // the sun disc and its immediate halo may feed the rays. Feeding on the
-            // general brightness of the sky is what used to wash out half the screen.
-            vec2 stepv = (delta / dist) * dist * 0.14;
-            float bright = 0.0;
-            for (int i = 1; i <= 4; i++) {
-                vec3 s = texture2D(colortex0, texcoord - stepv * float(i)).rgb;
-                bright += max(dot(s, LUMA) - 0.58, 0.0);
-            }
-            bright *= 0.25;
+        if (srcL > 0.10) {
+            vec2 delta = texcoord - starUv;
+            float dist = length(delta);
 
-            if (bright > 0.004) {
-                // Rays fan out from the sun; two detuned sines of the angle keep
-                // them irregular without a noise tap, drifting slowly so the
-                // pattern never looks like a fixed pinwheel.
-                float ang = atan(delta.y, delta.x);
-                float fan = sin(ang * 15.0 + sin(ang * 4.0 - 1.2) * 2.6 + frameTimeCounter * 0.05);
-                float wob = 0.55 + 0.45 * sin(ang * 5.3 + 1.7) * sin(ang * 2.1 - 0.6);
-                float streak = (0.35 + 0.65 * (0.5 + 0.5 * fan)) * wob;
+            if (dist > 0.0008 && dist < 0.85) {
+                // March back towards the source and take the *gradient* along that line
+                // rather than the level. That distinction is the whole trick: a threshold
+                // on absolute luma cannot serve both a sun (luma ~1.0 against a sky of 0.8)
+                // and a moon (luma ~0.4 against a sky of 0.03), because the amount that has
+                // to change by differs by twenty times. A difference along the march is
+                // already relative to whatever the local sky is - the far taps are
+                // subtracted, so a flat bright hazy sky contributes exactly nothing, which
+                // is what used to wash out half the frame.
+                vec2 stepv = delta * 0.14;
+                float grad = 0.0;
+                for (int i = 1; i <= 4; i++) {
+                    float l = dot(texture2D(colortex0, texcoord - stepv * float(i)).rgb, LUMA);
+                    grad += l * (i > 2 ? 0.25 * float(i) : -0.5);
+                }
+                float bright = clamp(max(grad, 0.0) / max(srcL * 0.50, 0.03), 0.0, 1.3);
 
-                // Starts just outside the sun disc and dies out over the frame, so
-                // the rays have room to read as beams instead of a ball of paint.
-                float fade = exp(-dist * 2.6) * smoothstep(0.0, 0.10, dist);
+                if (bright > 0.015) {
+                    // Rays fan out from the source; two detuned sines of the angle keep
+                    // them irregular without a noise tap, drifting slowly so the
+                    // pattern never looks like a fixed pinwheel.
+                    float ang = atan(delta.y, delta.x);
+                    float fan = sin(ang * 15.0 + sin(ang * 4.0 - 1.2) * 2.6 + frameTimeCounter * 0.05);
+                    float wob = 0.55 + 0.45 * sin(ang * 5.3 + 1.7) * sin(ang * 2.1 - 0.6);
+                    // cubed: the old curve never dropped below ~0.19 of its own peak,
+                    // so the "dark" half of every shaft was nearly as bright as the lit
+                    // half and the result read as a haze laid over the sky instead of as
+                    // beams. Sharpening the fan costs one multiply and is what makes
+                    // rays look like rays.
+                    float s0 = 0.5 + 0.5 * fan;
+                    float streak = s0 * s0 * s0 * (0.30 + 0.70 * wob);
 
-                float amt = bright * bright * streak * fade * clear * inFrame * GODRAY_STRENGTH * 7.0;
-                amt = min(amt, 0.42);         // hard ceiling: no way to blow a hole
+                    // Starts just outside the disc and dies out over the frame, so
+                    // the rays have room to read as beams instead of a ball of paint.
+                    float fade = exp(-dist * 2.6) * smoothstep(0.0, 0.10, dist);
 
-                // Screen blend rather than an add: the brightening is proportional to
-                // how much headroom the pixel has left, so the rays still read across
-                // the sky, but a pixel that is already near white cannot be pushed past
-                // it. Adding to bright fog is what used to clip into a white blob.
-                vec3 ray = min(vec3(1.0, 0.80, 0.55) * amt, 0.90);
-                col = 1.0 - (1.0 - col) * (1.0 - ray);
+                    // 0.8, where the old code used 7.0: the measure underneath it
+                    // changed from an absolute level (which saturated at 1.0 near the sun)
+                    // to a contrast gradient (which runs to ~1.3), so the gain had to come
+                    // down by roughly the square of that ratio and no further.
+                    // 5.0 at night is not a lie about physics - moonlight really is far
+                    // weaker than sunlight - it is compensation for the grade's toe, which
+                    // crushes a 0.05 brightening on a 0.03 sky down to almost nothing.
+                    float amt = bright * bright * streak * fade * damp * inFrame
+                              * GODRAY_STRENGTH * 0.8 * mix(5.0, 1.0, sunIsUp);
+                    amt = min(amt, 0.42);         // hard ceiling: no way to blow a hole
+
+                    // Screen blend rather than an add: the brightening is proportional to
+                    // how much headroom the pixel has left, so the rays still read across
+                    // the sky, but a pixel that is already near white cannot be pushed past
+                    // it. Adding to bright fog is what used to clip into a white blob.
+                    vec3 rayCol = mix(vec3(1.0, 0.80, 0.55), vec3(0.60, 0.78, 1.05), nightSrc);
+                    vec3 ray = min(rayCol * amt, 0.90);
+                    col = 1.0 - (1.0 - col) * (1.0 - ray);
+                }
             }
         }
     }

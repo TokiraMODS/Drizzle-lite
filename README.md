@@ -24,7 +24,7 @@ them, edit `pack/` and run `./build.sh <version>`.
 ## Working on it
 
 ```sh
-./build.sh 1.4                      # -> Drizzle-Lite-v1.4.zip
+./build.sh 1.5                      # -> Drizzle-Lite-v1.5.zip
 python3 tools/check_glsl.py         # structural checks (+ compiles if glslang is found)
 python3 tools/preview_aurora.py /tmp/sky      # PNGs of the End sky (needs numpy + pillow)
 python3 tools/preview_godrays.py /tmp/rays    # PNGs + blown-pixel stats for the godrays
@@ -76,6 +76,16 @@ Point it at a binary with `--glslang` / `GLSLANG=...`.
 
 - `v1.0` - initial pack: forward lighting, rain, wet ground, puddles, ripples,
   lens raindrops.
+- `v1.5` - the first release driven by a player's own screenshot instead of by my previews,
+  and it found four things that no preview could show: the rain-ripple field was aliasing
+  into a moire net across the whole ocean (measured 1.0 px between extrema), the wave
+  sample coordinate was *warped* by distance so every crest bent into a camera-centred arc,
+  night clouds were the daytime colour scaled by 0.18 which is exactly sky level and so
+  invisible, and god rays were gated on an absolute luma of 0.58 that nothing after sunset
+  can reach. The fixes are shared rather than local: one resolution-aware detail cutoff in
+  `lib/common.glsl` that is keyed on pixels instead of metres, a fixed-frequency octave
+  pyramid in place of the warp, moonlit night cloud, and rays measured as a *contrast
+  gradient* from whichever celestial body is up. See `pack/README.txt`.
 - `v1.4` - Bliss's scene variation: a per-day atmosphere hash (cloud cover, air
   haze, sun temperature and night clarity driven from one dryness value so the weather
   coheres) plus morning mist and evening haze on the horizon. A hash per vertex and a

@@ -27,6 +27,10 @@ varying vec4 glcolor;
 varying float dist;
 varying vec3 worldPos;
 varying vec3 sunWorld;
+varying vec3 moonWorld;
+varying float moonUpF;
+
+uniform float moonPhase;
 
 /* DRAWBUFFERS:0 */
 
@@ -65,11 +69,15 @@ void main() {
     // density rather than coverage so the shapes stay the ones the wind is carrying.
     dens *= mix(1.0, dayMood(float(worldDay)).x, 1.0 - rainStrength * 0.6);
 
+    // Whichever body is actually up does the lighting. The sun sets; the layer does not.
+    float dayF = 1.0 - smoothstep(0.05, -0.15, sunWorld.y);
+    vec3 keyWorld = dayF > 0.5 ? sunWorld : moonWorld;
+
     #ifdef FLUFFY_CLOUDS
-    // Compare against the volume shifted towards the sun. Where the neighbour is
+    // Compare against the volume shifted towards the light. Where the neighbour is
     // thinner, this edge is catching light; where it is thicker, this is inside the
     // cloud and belongs in shadow. Same result as a scatter step, for three taps.
-    vec2 sd = sunWorld.xz;
+    vec2 sd = keyWorld.xz;
     float sdl = max(length(sd), 0.0001);
     float ahead = cloudDensity(p - (sd / sdl) * 9.0, c.a);
     float rim = clamp((dens - ahead) * 3.2, -1.0, 1.0);
@@ -85,7 +93,7 @@ void main() {
     float lining = t2 * t2 * t2 * t2;          // toSun^8 without pow()
 
     float sunLow = 1.0 - smoothstep(0.02, 0.50, sunWorld.y);
-    float night = smoothstep(0.05, -0.15, sunWorld.y);
+    float night = 1.0 - dayF;
 
     // Cool shadowed body, warm sunlit top; both go grey-blue and heavy in rain.
     vec3 shadowCol = mix(vec3(0.38, 0.45, 0.62), vec3(0.22, 0.25, 0.33), rainStrength);
@@ -99,7 +107,27 @@ void main() {
 
     // A thin cloud against a low sun glows; the underside of a thick one stays cold.
     col += vec3(1.0, 0.55, 0.24) * lining * (1.0 - dens) * sunLow * 0.55 * (1.0 - rainStrength);
-    col *= 1.0 - night * 0.82;
+
+    // ---- night: moonlight, not "daytime but dimmer" ---------------------------------
+    // The old line here scaled the whole daytime colour by 0.18 after dusk. That is the
+    // bug: the clear night sky in this pack lands around 0.02-0.08, so an 18% cloud sits
+    // exactly at sky level and reads as nothing at all - "no clouds". For a night layer to
+    // show, it has to land slightly *above* the sky, be blue-white rather than warm-grey,
+    // and be brightest where it is thickest, because that is where the most gas is
+    // intercepting the moon. All three are free: no taps, no buffers.
+    // Moon phase only nudges this: the loader's convention for that uniform is not
+    // something this pack can verify offline, and it is the moon's height that decides
+    // whether the layer catches light at all. Keeping the phase term shallow means a
+    // wrong reading of it costs a few percent instead of turning a full moon dark.
+    float phaseF = mix(0.75, 1.0, clamp(moonPhase, 0.0, 1.0));
+    float moonGlow = clamp(moonUpF, 0.0, 1.0) * phaseF;
+    float toMoon = max(dot(dirW / dl, normalize(moonWorld)), 0.0);
+    vec3 moonTint = vec3(0.60, 0.74, 1.02);
+    vec3 nightCol = moonTint * (0.020 + 0.030 * moonGlow)          // ambient starlight
+                  + moonTint * (0.050 + 0.080 * moonGlow) * lit;   // the moonlit body
+    // A brightening toward the moon, so the layer is anchored to it instead of floating.
+    nightCol += moonTint * pow(toMoon, 12.0) * 0.07 * moonGlow;
+    col = mix(col, nightCol, night);
 
     // Soft edges: the plate's hard quad boundary becomes a fade.
     float alpha = max(smoothstep(0.10, 0.55, dens) * (1.0 - rainStrength * 0.25), cir * 0.30);

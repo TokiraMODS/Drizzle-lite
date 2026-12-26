@@ -15,6 +15,8 @@ uniform int worldTime;
 uniform float wetness;
 uniform float frameTimeCounter;
 uniform int isEyeInWater;
+uniform float viewHeight;
+uniform mat4 gbufferProjectionInverse;
 
 varying vec2 texcoord;
 varying vec2 lmcoord;
@@ -84,7 +86,13 @@ void main() {
 
         #ifdef RIPPLES
         if (puddle > 0.02 && rainStrength > 0.05) {
-            vec2 rn = rippleNormal(wp.xz, frameTimeCounter, rainStrength * 0.85);
+            // Wet stone carries the same ring field, so it needs the same cutoff:
+            // a puddle 40 m away cannot resolve a drop ring either, and the cutoff
+            // has to be in pixels for the same reason the water one is.
+            float pd = length(relPos);
+            float pxAng = pixelAngle(viewHeight, gbufferProjectionInverse[1][1]);
+            float rvis = detailVisibility(pd, relPos.y / max(pd, 0.0001), 0.25, pxAng);
+            vec2 rn = rippleNormal(wp.xz, frameTimeCounter, rainStrength * 0.85) * rvis;
             Nr = normalize(N + vec3(rn.x, 0.0, rn.y) * 0.9);
             ripl = length(rn) * puddle;
         }
