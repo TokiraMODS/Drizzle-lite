@@ -14,6 +14,9 @@ uniform vec3 sunPosition;
 uniform vec3 upPosition;
 uniform vec3 shadowLightPosition;
 uniform vec3 skyColor;
+uniform vec3 fogColor;
+uniform float viewHeight;
+uniform mat4 gbufferProjectionInverse;
 uniform float rainStrength;
 uniform int worldDay;
 uniform float frameTimeCounter;
@@ -27,6 +30,11 @@ varying vec3 relPos;
 varying vec3 directCol;
 varying vec3 ambientCol;
 varying vec3 lightDirW;
+// See gbuffers_water.vsh: the sky and fog colours are uniforms, so their pow()
+// conversion belongs here, not on every wet pixel of every block in the world.
+varying vec3 skyLinV;
+varying vec3 horLinV;
+varying float pxAngV;
 varying float matId;
 varying float leafFlag;
 varying float endGate;
@@ -74,7 +82,10 @@ void main() {
     // water reflection and the End haze, and it is cheap enough to not
     // want to be repeated on every pixel.
     endGate = endDetect(endFlag, shadowLightPosition);
-    sceneLight(endGate, sunUp, rainStrength, toLinear(skyColor), float(worldDay),
+    skyLinV = toLinear(skyColor);
+    horLinV = toLinear(fogColor);
+    pxAngV = pixelAngle(viewHeight, gbufferProjectionInverse[1][1]);
+    sceneLight(endGate, sunUp, rainStrength, skyLinV, float(worldDay),
                mat3(gbufferModelViewInverse), shadowLightPosition,
                lightDirW, dc, ac);
     directCol = dc;

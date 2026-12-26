@@ -86,9 +86,29 @@ void main() {
             col = endVoidSky(wd, frameTimeCounter);
         } else {
             // ---- overworld / everything else ----
-            col = mix(fogColor, skyColor, sqrt(h));
+            float alt = sqrt(h);
+            col = mix(fogColor, skyColor, alt);
             // Vanilla's sky colour fades to black at night; keep a little depth.
-            col = max(col, vec3(0.012, 0.018, 0.040) * sqrt(h));
+            col = max(col, vec3(0.012, 0.018, 0.040) * alt);
+
+            // ---- the night dome is not a dark day dome --------------------------------
+            // A biome's fog colour is a *daytime* pigment. Vanilla hands it over already
+            // faded, but a swamp's green still owns the whole sky at midnight, so night
+            // looked like a lit room seen through a green bulb - the single most obviously
+            // wrong thing in the screenshot. Skies lose colour as they lose light: water
+            // vapour stops scattering, and the eye's own response shifts blue. Keep the
+            // luminance the game chose and take the pigment out of it, toward blue-black.
+            // Nothing here is an absolute colour, so a sky that is black stays black.
+            float nightF = smoothstep(0.12, -0.20, sunUp);
+            float skyLum = dot(col, vec3(0.299, 0.587, 0.114));
+            col = mix(col, skyLum * vec3(0.66, 0.84, 1.20), nightF * 0.62);
+
+            // An overcast night is BRIGHTER than a clear one: the base of the cloud layer
+            // reflects the moon and the ground back down. Only rain used to lift the night
+            // dome, so a cloudy but dry night went to black. Purely multiplicative, and
+            // weighted to the zenith where the layer is thickest along the line of sight.
+            float over = clamp((mood.x - 1.0) * 1.4, 0.0, 1.0);
+            col *= 1.0 + nightF * max(over, rainStrength) * (0.30 + 0.70 * h) * 0.55;
 
             // Humid days lift the whole dome toward the horizon colour, and mist does
             // it near the ground specifically. Both are weights on colours the game

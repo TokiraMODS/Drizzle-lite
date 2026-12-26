@@ -24,8 +24,10 @@ them, edit `pack/` and run `./build.sh <version>`.
 ## Working on it
 
 ```sh
-./build.sh 1.5                      # -> Drizzle-Lite-v1.5.zip
+./build.sh 2.0                      # -> Drizzle-Lite-v2.0.zip
+python3 tools/cost_audit.py         # per-pixel trans / ALU / fetch cost of every program
 python3 tools/check_glsl.py         # structural checks (+ compiles if glslang is found)
+python3 tools/verify_dither.py      # dither and gamma error budgets (+ previews/dither-compare.png)
 python3 tools/preview_aurora.py /tmp/sky      # PNGs of the End sky (needs numpy + pillow)
 python3 tools/preview_godrays.py /tmp/rays    # PNGs + blown-pixel stats for the godrays
 ```
@@ -76,6 +78,17 @@ Point it at a binary with `--glslang` / `GLSLANG=...`.
 
 - `v1.0` - initial pack: forward lighting, rain, wet ground, puddles, ripples,
   lens raindrops.
+- `v2.0` - measured performance: a new `tools/cost_audit.py` expands the pack's own noise and
+  colour functions and prices every program per pixel, and the numbers it produced were then
+  removed. Per-frame constants (`skyColor`, `fogColor`) stopped being `pow()`-converted on
+  every pixel; the albedo decode became a fitted `c*c*sqrt(sqrt(c))` curve at 0.67 of a code
+  of error; faded wave bands stopped computing noise they cannot show; clouds dropped an
+  octave nobody could resolve at the distance it was sampled. Worst-case transcendentals per
+  fragment 124 to 98, clear-day ALU 494 to 415. Plus two quality changes paid for by that:
+  an 8x8 ordered dither (48.4% of a night-sky gradient sits in single-code plateaus without
+  it, 0.0% with it) and a night dome that loses its biome pigment as it loses its light.
+  `bloom` was *not* cut to four taps - that was measured too, and it is a different effect
+  rather than a cheaper one.
 - `v1.5` - the first release driven by a player's own screenshot instead of by my previews,
   and it found four things that no preview could show: the rain-ripple field was aliasing
   into a moire net across the whole ocean (measured 1.0 px between extrema), the wave

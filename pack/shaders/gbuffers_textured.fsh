@@ -30,7 +30,7 @@ void main() {
     float alpha = tex.a * glcolor.a;
     if (alpha < 0.05) discard;
 
-    vec3 albedo = toLinear(tex.rgb);
+    vec3 albedo = toLinearFast(tex.rgb);
     vec3 N = normalize(worldNormal);
     vec2 lm = clamp((lmcoord - 0.03125) * 1.0667, 0.0, 1.0);
 

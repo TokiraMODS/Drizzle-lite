@@ -26,6 +26,9 @@ varying vec3 relPos;
 varying vec3 directCol;
 varying vec3 ambientCol;
 varying vec3 lightDirW;
+varying vec3 skyLinV;
+varying vec3 horLinV;
+varying float pxAngV;
 varying float matId;
 varying float leafFlag;
 varying float endGate;
@@ -38,7 +41,7 @@ void main() {
 
     vec3 tint = glcolor.rgb;
     float ao = glcolor.a;
-    vec3 albedo = toLinear(tex.rgb * tint);
+    vec3 albedo = toLinearFast(tex.rgb * tint);
 
     float dist = length(relPos);
     vec3 N = normalize(worldNormal);
@@ -52,17 +55,13 @@ void main() {
     float pdepth = 0.0;
     float ripl = 0.0;
     vec3 Nr = N;
-    vec3 skyLin = vec3(0.0);
-    vec3 horLin = vec3(0.0);
+    // interpolated constants, converted once per vertex instead of once per pixel
+    vec3 skyLin = skyLinV;
+    vec3 horLin = horLinV;
 
     #ifdef WET_GROUND
     wet = wetness * exposed;
     if (wet > 0.01) {
-        // toLinear() is three pow() calls each: only the wet reflection below
-        // needs them, so do not pay for them on dry pixels.
-        skyLin = toLinear(skyColor);
-        horLin = toLinear(fogColor);
-
         vec3 wp = relPos + cameraPosition;
         upMask = smoothstep(0.55, 0.92, N.y);
 
@@ -75,8 +74,14 @@ void main() {
         // Broad blobs plus a higher octave so the outlines stay lumpy instead of
         // circular. Lower threshold = more puddles; PUDDLE_AMOUNT pushes it further.
         vec2 pp = wp.xz * 0.26;
-        float pn = vnoise(pp) * 0.62 + vnoise(pp * 3.30 + 13.0) * 0.38;
         float thr = 0.72 - 0.16 * wet - 0.085 * (PUDDLE_AMOUNT - 1.0);
+        // Coarse octave first, and the fine one only where it can still change the
+        // answer: the second octave is worth 0.38 of the sum, so a pixel whose broad
+        // shape is more than 0.38 below the puddle threshold cannot become a puddle no
+        // matter what it says. On a lightly wet day that rejects most of the world
+        // before spending four more hash lookups on it.
+        float pc = vnoise(pp) * 0.62;
+        float pn = pc + (pc + 0.38 > thr ? vnoise(pp * 3.30 + 13.0) * 0.38 : 0.0);
         puddle = smoothstep(thr, thr + 0.075, pn) * upMask * plain;
         pdepth = smoothstep(thr, thr + 0.26, pn) * upMask * plain;
         #endif
@@ -90,7 +95,7 @@ void main() {
             // a puddle 40 m away cannot resolve a drop ring either, and the cutoff
             // has to be in pixels for the same reason the water one is.
             float pd = length(relPos);
-            float pxAng = pixelAngle(viewHeight, gbufferProjectionInverse[1][1]);
+            float pxAng = pxAngV;
             float rvis = detailVisibility(pd, relPos.y / max(pd, 0.0001), 0.25, pxAng);
             vec2 rn = rippleNormal(wp.xz, frameTimeCounter, rainStrength * 0.85) * rvis;
             Nr = normalize(N + vec3(rn.x, 0.0, rn.y) * 0.9);

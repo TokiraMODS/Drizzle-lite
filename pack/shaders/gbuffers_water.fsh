@@ -35,6 +35,9 @@ varying vec3 relPos;
 varying vec3 directCol;
 varying vec3 ambientCol;
 varying vec3 lightDirW;
+varying vec3 skyLinV;
+varying vec3 horLinV;
+varying float pxAngV;
 varying float isWater;
 varying float endGate;
 
@@ -79,7 +82,7 @@ void main() {
         // the world and correct at any resolution, render scale or FOV.
         float chopAmp = 1.0 - smoothstep(10.0, 55.0, dist);
         float capAmp = 1.0 - smoothstep(3.0, 16.0, dist);
-        float pxAng = pixelAngle(viewHeight, gbufferProjectionInverse[1][1]);
+        float pxAng = pxAngV;
         float lodB = detailVisibility(dist, V.y, 5.50, pxAng);
         float lodC = detailVisibility(dist, V.y, 2.10, pxAng);
         float lodF = detailVisibility(dist, V.y, 0.85, pxAng);
@@ -114,20 +117,31 @@ void main() {
         // washing machine. Its amplitude also carries the cap fade, because a wave this
         // short only ever belongs in the near field anyway.
         if (lodF > 0.004) {
+            // Two cosines, not four. The band exists to add a skin of texture at arm's
+            // length; a second direction per axis was 0.65-weight detail on the
+            // smallest, least readable wave in the pack, and each cos() is a
+            // quarter-rate instruction on Xe.
             g += vec2(
-                cos(uv.x * 7.40 - uv.y * 2.10 + t * 4.10)
-              + cos(uv.x * 2.30 + uv.y * 6.90 - t * 3.60) * 0.65,
+                cos(uv.x * 7.40 - uv.y * 2.10 + t * 4.10),
                 cos(uv.y * 7.10 + uv.x * 1.90 - t * 3.90)
-              + cos(uv.y * 2.60 - uv.x * 6.40 + t * 4.40) * 0.65
             ) * 0.055 * w * lodF * (0.35 + 0.65 * capAmp);
         }
 
         // Irregularity. Without this the sum of cosines tiles like a texture;
         // two taps of value noise at two offsets steer both axes independently.
-        vec2 nq = uv * 1.10;
-        vec2 dn = vec2(vnoise(nq + vec2(t * 0.26, -t * 0.15)),
-                       vnoise(nq + vec2(-t * 0.20, t * 0.30) + 17.0)) - 0.5;
-        g += dn * (0.150 * lodB + 0.190 * lodC) * w;
+        //
+        // Eight hash lookups, and they only exist to break up the chop and cap bands -
+        // so on water past the point where both have faded out of resolution there is
+        // nothing here for them to break up. Compute them where they are used, and hand
+        // the caustics a zeroed dn where they are not (which is also where the caustic
+        // term itself has already faded, see below).
+        vec2 dn = vec2(0.0);
+        if (lodB > 0.004 || lodC > 0.004) {
+            vec2 nq = uv * 1.10;
+            dn = vec2(vnoise(nq + vec2(t * 0.26, -t * 0.15)),
+                      vnoise(nq + vec2(-t * 0.20, t * 0.30) + 17.0)) - 0.5;
+            g += dn * (0.150 * lodB + 0.190 * lodC) * w;
+        }
 
         #ifdef RIPPLES
         if (rainStrength > 0.05 && exposed > 0.01) {
@@ -171,7 +185,7 @@ void main() {
         if (endGate > 0.5) {
             refl = skyReflectEnd(R.y) * 2.2;
         } else {
-            refl = skyReflect(R.y, toLinear(fogColor), toLinear(skyColor)) * 1.4;
+            refl = skyReflect(R.y, horLinV, skyLinV) * 1.4;
 
             // The sun path: a gloss wide enough to always exist, broken up by
             // the facet field that steers R (same noise, same coordinates) so
@@ -224,7 +238,7 @@ void main() {
                 // with something in front of it, so this stays correct at night
                 // (where it must not glow) and at dusk (where it must go warm),
                 // and it cannot push the mirror above the sky it is mirroring.
-                vec3 skyHere = skyReflect(R.y, toLinear(fogColor), toLinear(skyColor));
+                vec3 skyHere = skyReflect(R.y, horLinV, skyLinV);
                 vec3 cldCol = skyHere * mix(vec3(0.34, 0.36, 0.44),
                                            vec3(1.30, 1.28, 1.24),
                                            clamp(0.30 + 0.70 * rSun, 0.0, 1.0));
@@ -245,7 +259,7 @@ void main() {
         float depthAmt = clamp(dist / 12.0, 0.0, 1.0);
         float lightMask = smoothstep(0.30, 0.92, lm.y);
         vec3 body = mix(vec3(0.040, 0.205, 0.230), vec3(0.008, 0.040, 0.070), depthAmt);
-        body += toLinear(tex.rgb) * 0.05;
+        body += toLinearFast(tex.rgb) * 0.05;
         body *= (0.40 + 0.60 * lightMask) * glcolor.r;
 
         vec3 ambient = ambientCol * (0.55 + 0.45 * lightMask) + vec3(0.010, 0.014, 0.020);
@@ -268,13 +282,23 @@ void main() {
         // Where two wave grids cancel is where the light focuses, so the web is
         // the zero set of their sum - not the peak, which is what I had, and
         // which pow256 then strangled into invisibility.
+        // The fade added in 1.5 had a flaw worth naming: cw was the sum of the two
+        // cosines *scaled by* lodK, so as the fade closed, cw went to zero - and zero is
+        // the value that makes cv *one*, because the web is defined as the zero set of
+        // the sum. Fading the caustics out by scaling the input faded them IN at the far
+        // end, painting a flat teal wash on open water between roughly 20 and 55 m in a
+        // low view. The fade belongs on the result, and the whole term is now skipped
+        // when it has nothing to do.
         float lodK = detailVisibility(dist, V.y, 1.05, pxAng);
-        float cw = cos((uv.x + uv.y * 0.60) * 5.80 + t * 1.90) * lodK
-                 + cos((uv.x * 0.70 - uv.y) * 7.00 - t * 2.30) * lodK;
-        float cv = clamp(1.0 - abs(cw) * 0.52 - 0.75 * length(dn), 0.0, 1.0);
-        float c2 = cv * cv;
-        float caust = c2 * c2 * cv;
-        lit += vec3(0.16, 0.30, 0.26) * caust * directCol * lightMask * chopAmp
+        float caust = 0.0;
+        if (lodK > 0.004 && lightMask > 0.01) {
+            float cw = cos((uv.x + uv.y * 0.60) * 5.80 + t * 1.90)
+                     + cos((uv.x * 0.70 - uv.y) * 7.00 - t * 2.30) * 0.85;
+            float cv = clamp(1.0 - abs(cw) * 0.52 - 0.75 * length(dn), 0.0, 1.0) * lodK;
+            float c2 = cv * cv;
+            caust = c2 * c2 * cv;
+        }
+        lit += vec3(0.16, 0.30, 0.26) * caust * directCol * lightMask
              * (1.0 - fres) * hl * 0.85;
 
         // Light through the crests toward the eye - the turquoise glow.
@@ -296,7 +320,7 @@ void main() {
         alpha = clamp(0.56 + depthAmt * 0.28 + fres * 0.16, 0.54, 0.90);
     } else {
         if (tex.a < 0.01) discard;
-        vec3 albedo = toLinear(tex.rgb * glcolor.rgb);
+        vec3 albedo = toLinearFast(tex.rgb * glcolor.rgb);
         float NdotL = max(dot(N, lightDirW), 0.0);
         vec3 ambient = ambientCol * (0.62 + 0.38 * N.y) * skyL + vec3(0.012, 0.013, 0.016);
         col = albedo * (directCol * NdotL * sunMask + ambient + blockCol);

@@ -36,11 +36,24 @@ uniform float moonPhase;
 
 // Amount of cloud at a world xz position. `plate` is the vanilla silhouette, which
 // keeps the cloud layer anchored to whatever the world generator decided.
+//
+// Two octaves, not three. The third used to carry 15% of the weight at a 32 m period,
+// which is a wisp of a wisp - but it cost four more hash lookups on every cloud pixel,
+// and this function is called twice per pixel (once here, once shifted towards the sun
+// for the self-shadow), so it was twelve hashes of which four were barely visible. The
+// weights were re-balanced to keep the same mean density and the same lumpy outline.
+// `octaves` lets the shifted sample ask for one: a gradient over a 9 m step cannot
+// resolve detail at 11 m anyway, so the neighbour only needs the broad shape.
 float cloudDensity(vec2 p, float plate) {
-    float d1 = vnoise(p * 0.0035);
-    float d2 = vnoise(p * 0.0110 + 23.0);
-    float d3 = vnoise(p * 0.0310 - 11.0);
-    float detail = d1 * 0.55 + d2 * 0.30 + d3 * 0.15;
+    float detail = vnoise(p * 0.0035) * 0.66 + vnoise(p * 0.0110 + 23.0) * 0.34;
+    return clamp(plate * (0.22 + 1.60 * detail) + detail * 0.20, 0.0, 1.0);
+}
+
+// The single-octave form, as its own function rather than a parameter: a branch on a
+// function argument is exactly the kind of thing a driver is allowed to predicate both
+// sides of, which would save nothing. This one is written so the saving is guaranteed.
+float cloudShape(vec2 p, float plate) {
+    float detail = vnoise(p * 0.0035) * 0.92;
     return clamp(plate * (0.22 + 1.60 * detail) + detail * 0.20, 0.0, 1.0);
 }
 
@@ -79,7 +92,10 @@ void main() {
     // cloud and belongs in shadow. Same result as a scatter step, for three taps.
     vec2 sd = keyWorld.xz;
     float sdl = max(length(sd), 0.0001);
-    float ahead = cloudDensity(p - (sd / sdl) * 9.0, c.a);
+    // cloudShape(), not cloudDensity(): this sample only ever becomes a difference
+    // against `dens` over a 9 m step, and a step that coarse cannot see the octave
+    // that it drops.
+    float ahead = cloudShape(p - (sd / sdl) * 9.0, c.a);
     float rim = clamp((dens - ahead) * 3.2, -1.0, 1.0);
     #else
     float rim = 0.0;
@@ -126,7 +142,11 @@ void main() {
     vec3 nightCol = moonTint * (0.020 + 0.030 * moonGlow)          // ambient starlight
                   + moonTint * (0.050 + 0.080 * moonGlow) * lit;   // the moonlit body
     // A brightening toward the moon, so the layer is anchored to it instead of floating.
-    nightCol += moonTint * pow(toMoon, 12.0) * 0.07 * moonGlow;
+    // toMoon^12 by squaring: pow() with a vector-free argument is still a pair of
+    // transcendentals on Xe, and four multiplies do the same job exactly.
+    float tm2 = toMoon * toMoon;
+    float tm4 = tm2 * tm2;
+    nightCol += moonTint * (tm4 * tm4 * tm4) * 0.07 * moonGlow;
     col = mix(col, nightCol, night);
 
     // Soft edges: the plate's hard quad boundary becomes a fade.

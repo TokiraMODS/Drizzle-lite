@@ -1,5 +1,5 @@
 DRIZZLE LITE - lightweight shader pack for Minecraft Java (Iris / OptiFine)
-Version 1.5
+Version 2.0
 
 INSTALL (Iris, recommended for Intel Iris Xe)
   1. Install Fabric + Iris (https://irisshaders.dev) for your Minecraft version.
@@ -24,6 +24,88 @@ WHAT'S IN IT
   - Wet blocks (dry slowly after rain), lots of reflective puddles
   - Raindrop ripples on puddles and water
 
+WHAT CHANGED IN 2.0
+  A performance release, measured. tools/cost_audit.py is new: it expands this pack's own
+  functions (vnoise into its four hash12, loops by trip count, a pow() on a vec3 as three
+  powers), then reports per pixel for all 16 programs how many transcendentals, how much
+  ALU and how many texture fetches a pixel costs - both the worst case (everything behind
+  an `if` included) and the unconditional path (what a plain clear-day pixel pays). Two
+  tiers for the instruction classes, because on Intel sqrt() is one fast op and pow() is a
+  log2/exp2 pair at quarter rate; counting them alike once told me that a sqrt-based gamma
+  was *more* expensive than the pow it replaced, which is the opposite of the truth.
+
+  Worst-case transcendentals per fragment, 1.5 -> 2.0:  124 -> 98   (-21%)
+  Unconditional (clear day) transcendentals:             42 -> 35   (-17%)
+  Unconditional ALU:                                    494 -> 415  (-16%)
+     water    48 -> 32 trans,   127 -> 88 alu/pixel (unconditional)
+     terrain  19 -> 12 trans
+     clouds    1 -> 0 trans,   177 -> 125 alu/pixel
+     night sky 21 -> 20 trans, 256 -> 246 alu
+
+  THE BIG ONE: the pack was converting per-frame constants on every single pixel.
+  skyColor and fogColor are uniforms - identical for the whole frame - and toLinear() is a
+  pow(vec3, 2.2), i.e. three quarter-rate powers. The water shader called it four times per
+  water pixel (two sites, two colours each) and the wet terrain path twice more, every wet
+  block pixel in the world paying twelve transcendentals to derive a number that never
+  changes. They are now converted once per vertex and interpolated as varyings. Bit
+  identical output; nothing to tune; it was the largest cut in the release.
+
+  THE SECOND: pow(c, 2.2) for the albedo decode is now c*c*sqrt(sqrt(c))*(1.0678 - 0.0693c)
+  - a fitted curve, measured against the real one at a worst case of 0.67 of an eight-bit
+  code over the whole range, which is not something anyone can see. The same fit was tried
+  for the *encode* direction (x^(1/2.2)) and came out at 2.85 codes, so finish() still uses
+  pow(). That rejection is asserted by tools/verify_dither.py now, so nobody puts the
+  cheaper-looking version back in without the number arguing against it.
+
+  THE THIRD: bands that were being computed for nothing.
+  - Clouds: two octaves for the density and one for the sunward neighbour sample, since a
+    sample taken nine metres away cannot resolve the octave it was comparing against. Two
+    separate functions rather than a parameter, because a branch on an argument is exactly
+    what a driver is free to predicate both sides of. The one pow() in the file became four
+    multiplies. 177 -> 125 ALU per cloud pixel.
+  - Water: the two irregularity noise taps only exist to break up the chop and cap bands,
+    so they are only computed where those bands are still in resolution - previously eight
+    hash lookups per pixel on open ocean where they could not be seen. Caustics are skipped
+    outright once faded or where the bed is not visible. The fine band is two cosines
+    instead of four.
+  - Night sky: two of the four aurora taps were vnoise() with a near-constant second
+    coordinate - a two-dimensional lookup doing a one-dimensional job. New vnoise1().
+  - Puddles: the coarse octave runs first, and the fine one only where it can still cross
+    the threshold. 16% of fully soaked pixels and 47% of lightly damp ones now skip four
+    hash lookups.
+
+  FIXED along the way: the 1.5 caustic fade inverted its own term. Scaling the sum of the
+  two cosines toward zero as the distance grows drives cv to *one*, because the web is
+  defined as the zero set of that sum - so fading the caustics out faded them fully IN, and
+  painted a flat teal sheet on open water between about 20 and 55 m in a low view. The fade
+  now lands on the result. Caught by reading the maths, not by running it.
+
+  TWO QUALITY CHANGES, both cheap enough to afford.
+  - An 8x8 ordered dither at the very end of the final pass. A night sky gradient of the
+    shape this pack outputs has 48.4% of its pixels sitting inside a 5x5 block of one
+    identical code - that is what banding is, and the 1.5 screenshot was full of it. With
+    the dither that is 0.0%, while the worst error in an 8x8 local mean is 0.065 of a code:
+    the ramp survives, only the contour lines turn into grain. Amplitude is exactly one
+    code because the measurement picked it (0.8 leaves 3.7% plateaus, 1.5 buys nothing and
+    reads as noise), and the +0.5 centring is load-bearing - without it the mean threshold
+    is 0.492 and every surface in the game gets quietly darker. No texture read: the
+    threshold comes from the pixel's own coordinates. previews/dither-compare.png.
+  - The night dome stopped being a dark day dome. A biome's fog colour is a daytime
+    pigment: vanilla hands it over faded, but a swamp's green still owns the sky at
+    midnight, which is why the sky in that screenshot glowed like a lit room through a
+    green bulb. The gradient now keeps the luminance the game chose and takes the chroma
+    out of it toward blue-black as the sun goes down, and an overcast night sky is brighter
+    than a clear one, because the base of the cloud layer throws the moon back down. Both
+    multiplicative: a sky that is black stays black.
+
+  WHAT WAS NOT DONE, AND WHY. Bloom's eight full-screen taps are the next item on the list.
+  Fitting them down to four was measured against the current kernel on a synthetic frame
+  with emissive blobs, and the best four-tap candidate was off by 14.7/255 on average and
+  483/255 at the p99 near the bright cores - a different bloom, not a cheaper one. So it
+  stays eight taps and stays a switch. Same reasoning for the sRGB encode above.
+
+  Unchanged: no shadow map, no depth read, no composite pass, no extra render target, and
+  no new option to configure. 27 files, 64K.
 WHAT CHANGED IN 1.5
   First release fixed against a real in-world screenshot instead of against my own
   renders, and it found four bugs that every preview of mine had been hiding.

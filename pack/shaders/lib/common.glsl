@@ -37,8 +37,39 @@ float vnoise(vec2 p) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// One-dimensional value noise. Two hashes instead of four, and hash11 is cheaper than
+// hash12 to begin with, so this is about a third of the cost of vnoise() - which matters
+// when it runs on every pixel of a night sky. It exists because several of the aurora's
+// taps were vnoise() with a near-constant second coordinate: paying for a 2D gradient
+// lookup to describe something that only varies along the azimuth was waste, not detail.
+float vnoise1(float x) {
+    float i = floor(x);
+    float f = x - i;
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(hash11(i), hash11(i + 1.0), f);
+}
+
 vec3 toLinear(vec3 c) {
     return pow(c, vec3(2.2));
+}
+
+// The same curve without pow(). pow() on a vec3 is three scalar powers, each one a
+// log2/exp2 pair plus the mantissa correction, and on Iris Xe that is the most expensive
+// thing a material shader can do per pixel - this pack had two of them in every terrain,
+// water and entity pixel (one decoding the albedo, one re-encoding the lit result).
+//
+// c^2.2 = c^2 * c^0.2, and c^0.2 is close enough to sqrt(sqrt(c)) - which is two cheap
+// roots - that a linear correction in c finishes the job: c2 * sqrt(sqrt(c)) *
+// (1.0678 - 0.0693c). Fitted, then measured against the real curve: the worst error over
+// the whole 0-1 range is 0.67 of an 8-bit display code, which is to say it cannot be seen
+// on screen or in a screenshot. tools/verify_dither.py checks it.
+//
+// The *encode* direction (x^(1/2.2)) was fitted the same way and rejected at 2.85 codes
+// of error, so finish() still uses pow(). An optimisation that moves every pixel in the
+// frame by three codes is not an optimisation.
+vec3 toLinearFast(vec3 c) {
+    vec3 r = sqrt(sqrt(c));
+    return c * c * r * vec3(1.0678) - c * c * r * c * vec3(0.0693);
 }
 
 // ACES (Narkowicz fit) + gamma. Lighting is done in linear space, the

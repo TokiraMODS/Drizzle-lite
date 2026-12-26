@@ -31,9 +31,12 @@ vec3 auroraCurtains(vec2 ring, float elevIn, float t, float strength) {
     float s1 = a.x + a.y * 0.45 + drift;
     float s2 = a.x * 0.55 - a.y - drift * 1.6 + 31.0;
 
-    // Where the foot of the band sits, and how tall the curtain hangs.
-    float edge = 0.05 + 0.17 * vnoise(vec2(s1 * 0.75, 4.0 - drift * 0.15));
-    float tall = 0.40 + 0.55 * vnoise(vec2(s2 * 0.65, 11.0 + drift * 0.10));
+    // Where the foot of the band sits, and how tall the curtain hangs. Both of these
+    // were vnoise() calls whose second coordinate was a slow scalar drift - a 2D lookup
+    // doing a 1D job. Same shape, same range, a third of the cost, and about eight fewer
+    // hash lines per night-sky pixel, which is the whole of what this function costs.
+    float edge = 0.05 + 0.17 * vnoise1(s1 * 0.75 + 4.0 - drift * 0.15);
+    float tall = 0.40 + 0.55 * vnoise1(s2 * 0.65 + 11.0 + drift * 0.10);
 
     // Vertical striations: high frequency along the azimuth, nearly none along
     // the elevation - that is what makes them read as rays instead of clouds.
