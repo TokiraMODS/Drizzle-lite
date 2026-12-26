@@ -366,9 +366,12 @@ TIPS FOR INTEL IRIS XE
   - Render distance 8-10, Graphics: Fast, Clouds: Fast (or Fancy).
     Clouds: OFF does turn the cloud pass off, and with it every cloud this
     pack draws - the layer, its night lighting, and the weather deck.
-  - If you still need more FPS: turn off God Rays first (it is the only part of
-    the final pass that samples more than once), then Puddles and Night Auroras,
-    then lower the render distance.
+  - If you still need more FPS, the final pass is where the bandwidth is, and in
+    this order: Bloom first (it is eight full-screen texture reads per pixel, the
+    most expensive single thing in the pack), then God Rays (five reads, and only
+    on frames with the sun or moon in view), then Puddles and Night Auroras, then
+    the render distance. Water and clouds cost per-pixel maths rather than reads,
+    so they help less per pixel given up than they used to.
 
 Shader options live in the Iris shader menu: Rain & Weather / Sky & End (Ring
 Intensity, Night Auroras, Aurora Strength) / Look & Color.
